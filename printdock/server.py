@@ -82,12 +82,25 @@ def main():
     conf = Path(os.environ.get("PRINTDOCK_CONFIG", "/etc/printdock/config.json"))
     cfg = json.loads(conf.read_text("utf-8"))
     from .bridge import Bridge
+    from .devices.cloud_jobs import CloudJobs
+
+    job_file = conf.parent / "cloud-jobs.json"
+    cloud = json.loads(job_file.read_text("utf-8")) if job_file.exists() else {}
+    if not isinstance(cloud, dict) or not set(cloud).issubset(cfg["printers"]):
+        raise ValueError("Unknown cloud job printer")
 
     printers = {
         key: Printer(
             p["name"],
             p["model"],
-            Device(p["model"], p["ip"], p["serial"], p["code"], str(conf.parent / "printer.cer")),
+            Device(
+                p["model"],
+                p["ip"],
+                p["serial"],
+                p["code"],
+                str(conf.parent / "printer.cer"),
+                cloud_jobs=CloudJobs(**cloud[key]) if key in cloud else None,
+            ),
         )
         for key, p in cfg["printers"].items()
     }

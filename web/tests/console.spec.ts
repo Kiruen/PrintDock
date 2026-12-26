@@ -12,8 +12,9 @@ const p1s = {
     ({id:String(i),tray_type:'PETG',tray_color,remain:-1}))}]},
 }
 
-async function mock(page: Page, {role = 'admin', loggedIn = true, offline = false, denied = false} = {}) {
+async function mock(page: Page, {role = 'admin', loggedIn = true, offline = false, denied = false, job = false} = {}) {
   let authenticated = loggedIn
+  const device = {...p1s, ...(job ? {job_ref:'a'.repeat(32),print_error:0,hms:[]} : {})}
   const a1 = {...p1s, id:'a1', model:'A1', name:'Bambu Lab A1', gcode_state:'FINISH', mc_percent:100,
     layer_num:396,total_layer_num:396,light:'off',can_control:true,ams:{},mc_remaining_time:0,subtask_name:'灯座支架 V2.3mf',
     nozzle_temper:25,nozzle_target_temper:0,bed_temper:24,bed_target_temper:0,cooling_fan_speed:'0'}
@@ -33,7 +34,13 @@ async function mock(page: Page, {role = 'admin', loggedIn = true, offline = fals
       if (!authenticated && req.method() === 'POST') return route.fulfill({status:401,json:{detail:'密钥有误'}})
       return route.fulfill({json:{authenticated, role}})
     }
-    if (path === 'printers') return route.fulfill({json:[{...p1s,online:!offline}, a1]})
+    if (path === 'printers') return route.fulfill({json:[{...device,online:!offline}, a1]})
+    if (path === 'printers/p1s/job') {
+      const action = device.gcode_state === 'RUNNING' ? 'pause' : 'resume'
+      expect(req.postDataJSON()).toEqual({action,job_ref:device.job_ref})
+      device.gcode_state = action === 'pause' ? 'PAUSE' : 'RUNNING'
+      return route.fulfill({json:device})
+    }
     if (path === 'events') return route.fulfill({json:['任务已完成，耗时 2 小时 18 分','热床已达到目标温度','开始打印桌面模块化收纳盒','设备已连接'].map((message,i) =>
       ({id:9-i, ts:1700005000-i*300, printer_id:i===0?'a1':'p1s', kind:'status', level:i===1?'warning':'info', message}))})
     if (path === 'printers/a1/light') {
@@ -63,6 +70,17 @@ async function mock(page: Page, {role = 'admin', loggedIn = true, offline = fals
   })
   return {calls,errors}
 }
+
+test('pause and resume require separate confirmations for the current job',async ({page})=>{
+  const {calls}=await mock(page,{job:true})
+  await page.goto('/')
+  for (const label of ['暂停','继续']) {
+    await page.getByRole('button',{name:label,exact:true}).click()
+    await page.getByRole('button',{name:'确认'+label}).click()
+  }
+  await expect(page.getByRole('button',{name:'暂停',exact:true})).toBeVisible()
+  expect(calls.filter(c=>c==='POST printers/p1s/job')).toHaveLength(2)
+})
 
 for (const width of [320, 390, 768, 1024, 1440]) {
   test('responsive ' + width, async ({page}) => {

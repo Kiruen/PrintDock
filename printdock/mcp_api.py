@@ -105,6 +105,16 @@ def tools(fleet: Fleet, admin: bool):
     if admin:
 
         @m.tool()
+        def pause_print(printer_id: str, job_ref: str) -> dict:
+            """Pause the specified running task on explicit request. Read its current job_ref first."""
+            return fleet.job_control(printer_id, "pause", job_ref)
+
+        @m.tool()
+        def resume_print(printer_id: str, job_ref: str) -> dict:
+            """Continue a paused task on explicit request after checking for faults. Never starts a new job."""
+            return fleet.job_control(printer_id, "resume", job_ref)
+
+        @m.tool()
         def set_printer_light(printer_id: str, on: StrictBool) -> dict:
             """Set the lamp on an idle printer only; requires explicit user intent."""
             return fleet.light(printer_id, on)

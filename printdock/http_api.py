@@ -1,6 +1,6 @@
 import csv
 from io import StringIO
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
@@ -23,6 +23,11 @@ class Login(Body):
 
 class Light(Body):
     on: StrictBool
+
+
+class JobCommand(Body):
+    action: Literal["pause", "resume"]
+    job_ref: str = Field(pattern="^[0-9a-f]{32}$")
 
 
 class Rule(Body):
@@ -127,6 +132,10 @@ def routes(fleet: Fleet, access: Access, resources, bridge):
     @api.get("/printers/{key}/files")
     def files(key: str, folder: Annotated[str, Query(max_length=240)] = "/"):
         return fleet.get(key).port.files(folder)
+
+    @api.post("/printers/{key}/job", dependencies=write)
+    def job(key: str, body: JobCommand):
+        return fleet.job_control(key, body.action, body.job_ref)
 
     @api.post("/printers/{key}/light", dependencies=write)
     def light(key: str, body: Light):

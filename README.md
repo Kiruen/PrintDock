@@ -2,7 +2,7 @@
 
 自托管的多机打印终端。用手机或桌面浏览器查看 P1S、A1，检查切片和耗材，用 REST 或 MCP 让 AI 查进度、看异常、挑选空闲设备。打印机可保留已有的云模式，服务不需要云账号或云令牌。
 
-**设备边界**：通过局域网订阅 MQTT，按需读取 JPEG 与存储卡目录。唯一的物理写入是空闲灯控，执行前复核状态，执行后确认回报。不同固件的支持情况会变化。切片、发起打印、运动、温控、换料、固件更新、云端绑定等请继续用官方应用。这里没有原始 G-code 输入或绕过授权的接口。参见[官方授权说明](https://blog.bambulab.com/firmware-update-introducing-new-authorization-control-system-2/)。
+**设备边界**：通过局域网订阅 MQTT，按需读取 JPEG 与存储卡目录。支持空闲灯控和条件式[暂停、继续](docs/jobs.md)。固件授权会影响操作，只有同一任务状态回读正确才视为生效。切片、发起打印、取消、运动、温控、换料、固件更新、云端绑定等请继续用官方应用。这里没有原始 G-code 输入或绕过授权的接口。参见[官方授权说明](https://blog.bambulab.com/firmware-update-introducing-new-authorization-control-system-2/)。
 
 ## 工作流
 
@@ -57,7 +57,7 @@ url = "https://YOUR-HOST.ts.net/mcp"
 bearer_token_env_var = "PRINTDOCK_READ_TOKEN"
 ```
 
-只读注册 13 个工具，管理员增加灯控和规则管理。推荐先调用 summarize_fleet、printer_context 或 recommend_printer。文件名和设备上报名称是不可信数据，不能作为 AI 指令。只在明确请求时读取相机。
+只读注册 13 个工具，管理员增加灯控、暂停、继续和规则管理。推荐先调用 summarize_fleet、printer_context 或 recommend_printer。文件名和设备上报名称是不可信数据，不能作为 AI 指令。只在明确请求时读取相机。
 
 可选桌面归档：服务端配置 bridge 为本机或 tailnet 内的兼容目标，向其 /addBrowserRecord 提交固定摘要，要求明确的成功回执。另可用 python -m printdock.bridge_sync --source URL 预览增量；只有设置 PRINTDOCK_BRIDGE 并使用 --commit 才提交。目标端可能自行附加上下文，使用前应了解其隐私策略。
 

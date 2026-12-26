@@ -2,6 +2,7 @@
 
 import copy
 import math
+import secrets
 
 PRINT_FIELDS = [
     "gcode_state",
@@ -128,6 +129,8 @@ class Telemetry:
         self.data = {}
         self.updated_at = None
         self.full_at = None
+        self._job = {}
+        self._job_ref = None
 
     def accept(self, report: dict, now: float):
         if report.get("command") != "push_status":
@@ -139,6 +142,17 @@ class Telemetry:
             self.data = {}
         if "gcode_state" in report and "gcode_state" not in data:
             self.data.pop("gcode_state", None)
+        # Bind commands to a particular job, not just the printer or a filename.
+        # Keep cloud task ids out of public snapshots.
+        job = _fields(report, ("subtask_id", "task_id", "subtask_name", "gcode_file"))
+        active = data.get("gcode_state", self.data.get("gcode_state")) in ("RUNNING", "PAUSE")
+        if not active or any(k in self._job and self._job[k] != v for k, v in job.items()):
+            self._job = {}
+            self._job_ref = None
+        if active:
+            self._job.update(job)
+            if self._job.get("subtask_name") and self._job_ref is None:
+                self._job_ref = secrets.token_hex(16)
         hardware = _hardware(report)
         if hardware:
             data["hardware"] = {**self.data.get("hardware", {}), **hardware}
@@ -178,4 +192,5 @@ class Telemetry:
             "online": online,
             "age_s": round(age, 2) if age is not None else None,
             "firmware": firmware,
+            "job_ref": self._job_ref if online else None,
         }

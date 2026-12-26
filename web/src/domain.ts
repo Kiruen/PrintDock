@@ -51,6 +51,8 @@ export type Reading = {
 export type Sample = Reading & { ts: number }
 export type Spool = { id: string; tray_type?: string; tray_color?: string; tray_weight?: string; remain?: number; nozzle_temp_min?: string; nozzle_temp_max?: string }
 export type Printer = Reading & {
+  job_ref?: string | null
+  job_transport?: 'lan' | 'cloud'
   id: string
   name: string
   model: string

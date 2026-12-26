@@ -184,6 +184,36 @@ def test_strict_body(api, data):
     assert not p.actions
 
 
+@pytest.mark.parametrize(
+    "action,source,target", [("pause", "RUNNING", "PAUSE"), ("resume", "PAUSE", "RUNNING")]
+)
+def test_job_contract(api, action, source, target):
+    c, p = api
+    ref = "e" * 32
+    p.status.update(job_ref=ref, gcode_state=source)
+
+    def command(cmd, token):
+        assert cmd == action and token == ref
+        p.actions.append(cmd)
+        p.status.update(gcode_state=target)
+        return p.snapshot()
+
+    p.job_control = command
+    url = "/api/printers/a1/job"
+    body = {"action": action, "job_ref": ref}
+    assert c.post(url, headers=READ, json=body).status_code == 403
+    assert c.post(url, headers=ADMIN_HEADERS, json={**body, "job_ref": "0" * 32}).status_code == 409
+    assert c.post(url, headers=ADMIN_HEADERS, json={**body, "action": "stop"}).status_code == 422
+    assert not p.actions
+    assert c.post(url, headers=ADMIN_HEADERS, json=body).json()["gcode_state"] == target
+    assert c.post(url, headers=ADMIN_HEADERS, json=body).status_code == 409
+    p.status.update(gcode_state=source)
+    params = {"name": action + "_print", "arguments": {"printer_id": "a1", "job_ref": ref}}
+    assert rpc(c, "tools/call", params, READ).json()["result"]["isError"]
+    assert not rpc(c, "tools/call", params, ADMIN_HEADERS).json()["result"]["isError"]
+    assert p.actions == [action, action]
+
+
 def test_writes(api):
     c, p = api
     for path in ["printers/a1/light", "bridge/a1"]:

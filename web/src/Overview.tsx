@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import { ArrowUpRight, ChevronRight, Clock3, Disc3, Droplets, Fan, FolderOpen, Layers3, Lightbulb, LightbulbOff, LoaderCircle, RefreshCw, Thermometer, Video, Waves, Wifi, WifiOff } from 'lucide-react'
 import { useSWRConfig } from 'swr'
+import { Pause, Play } from 'lucide-react'
 import { endpoint, write } from './api'
 import { busy, dateTime, duration, fan, filamentColor, numeric, percent, round, status, type Log, type Printer } from './domain'
 import { IconButton, Modal, Problem, Segments } from './shared'
@@ -27,6 +28,41 @@ export function Light({ p, admin }: { p: Printer; admin: boolean }) {
       <Icon className={pending ? 'spin' : ''}/>{!p.light ? '照明' : on ? '灯已开' : '灯已关'}
     </button>
     {error != null && <Modal title="灯控未确认" close={() => setError(undefined)}><Problem error={error}/></Modal>}
+  </>
+}
+
+function JobButton({ p }: { p: Printer }) {
+  const { mutate } = useSWRConfig()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<unknown>()
+  const [confirm, setConfirm] = useState<{ action: 'pause' | 'resume'; job_ref: string }>()
+  const pause = p.gcode_state === 'RUNNING'
+  const action = pause ? 'pause' : 'resume'
+  const label = pause ? '暂停' : '继续'
+  const ready = p.online && !!p.job_ref && (p.age_s ?? 99) <= 10 && p.print_error === 0 && !p.hms?.length
+  const Icon = pending ? LoaderCircle : pause ? Pause : Play
+  async function send() {
+    if (!ready || pending || !confirm || confirm.job_ref !== p.job_ref || confirm.action !== action) return
+    setPending(true)
+    setConfirm(undefined)
+    try {
+      await write<Printer>(endpoint(p.id) + '/job', confirm)
+    } catch(e) { setError(e) }
+    finally { setPending(false); void mutate('printers') }
+  }
+  return <>
+    <button disabled={!ready || pending} onClick={() => setConfirm({ action, job_ref: p.job_ref! })}
+      title={ready ? label + '打印' : '请检查设备状态、告警和连接'}>
+      <Icon className={pending ? 'spin' : ''}/>{pending ? '确认中' : label}
+    </button>
+    {confirm && <Modal title={confirm.action === 'pause' ? '暂停打印？' : '继续打印？'} close={() => setConfirm(undefined)}>
+      <p>{p.name} · {p.subtask_name}</p>
+      <p>{p.job_transport === 'cloud' ? '拓竹云指令 · 本地状态确认' : p.hardware?.authorization_enabled ? '局域网指令 · 固件已启用授权，操作可能被拒绝' : '局域网指令'}</p>
+      <button className="outline" disabled={!ready || confirm.job_ref !== p.job_ref || confirm.action !== action} onClick={send}>
+        {confirm.action === 'pause' ? '确认暂停' : '确认继续'}
+      </button>
+    </Modal>}
+    {error != null && <Modal title="操作未确认" close={() => setError(undefined)}><Problem error={error}/></Modal>}
   </>
 }
 
@@ -68,7 +104,8 @@ export function PrinterCard({ p, admin }: { p: Printer; admin: boolean }) {
     <div className="actions">
       <a href={base + 'camera'}><Video/>相机</a>
       <a href={base + 'files'}><FolderOpen/>文件</a>
-      <Light p={p} admin={admin}/>
+      {admin && p.job_ref && (p.gcode_state === 'RUNNING' || p.gcode_state === 'PAUSE')
+        ? <JobButton key={p.job_ref} p={p}/> : <Light p={p} admin={admin}/>}
       <a href={base + 'detail'}>详情<ChevronRight/></a>
     </div>
   </article>

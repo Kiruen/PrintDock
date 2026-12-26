@@ -355,6 +355,53 @@ def test_serialized_command_waits_for_report_after_ack(printer):
         assert future.result(timeout=1)["light"] == "on"
 
 
+@pytest.mark.parametrize(
+    "action,source,target", [("pause", "RUNNING", "PAUSE"), ("resume", "PAUSE", "RUNNING")]
+)
+def test_job_requires_same_task_and_observed_transition(printer, action, source, target):
+    c = printer._client
+    c.receive(print=full(gcode_state=source, subtask_name="demo", task_id="42"))
+    ref = printer.snapshot()["job_ref"]
+    assert "task_id" not in printer.snapshot()
+    c.reply = lambda data: c.receive(print=push(gcode_state=target))
+    assert printer.job_control(action, ref)["gcode_state"] == target
+    assert c.sent[-1][0] == "print" and c.sent[-1][1]["command"] == action
+    with pytest.raises(DeviceError):
+        printer.job_control(action, ref)
+
+
+@pytest.mark.parametrize(
+    "failure", ["ack_only", "negative", "switch", "offline", "fault", "hms", "old_ref", "stop"]
+)
+def test_job_failure_does_not_retry(printer, failure):
+    c = printer._client
+    c.receive(print=full(gcode_state="RUNNING", subtask_name="demo", task_id="42"))
+    ref = printer.snapshot()["job_ref"]
+    if failure == "fault":
+        c.receive(print=push(print_error=22))
+    if failure == "hms":
+        c.receive(print=push(hms=[{"code": 2}]))
+    if failure == "old_ref":
+        c.receive(print=push(task_id="43"))
+
+    def reply(data):
+        if data["command"] != "pause":
+            return
+        if failure == "offline":
+            c.on_disconnect(c, None, {}, FAILED, None)
+        if failure == "switch":
+            c.receive(print=push(task_id="43", gcode_state="PAUSE"))
+        if failure in ("negative", "ack_only"):
+            c.receive(print={**data, "result": "fail" if failure == "negative" else "success"})
+
+    c.reply = reply
+    with pytest.raises(DeviceError):
+        printer.job_control("stop" if failure == "stop" else "pause", ref)
+    assert len([x for x in c.sent if x[0] == "print"]) == int(
+        failure in ("ack_only", "negative", "switch", "offline")
+    )
+
+
 def test_offline_media_blocked_and_frame_request_coalesced(printer, monkeypatch):
     camera = Mock(return_value=b"frame")
     files = Mock(return_value=[])

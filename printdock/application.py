@@ -18,6 +18,7 @@ class Port(Protocol):
     def frame(self) -> bytes: ...
     def files(self, folder: str) -> list: ...
     def light(self, on: bool) -> dict: ...
+    def job_control(self, action: str, job_ref: str) -> dict: ...
 
 
 @dataclass
@@ -128,6 +129,23 @@ class Fleet:
             }
             for s in self.states()
         ]
+
+    def job_control(self, key, action, job_ref):
+        s = self.state(key)
+        if not job_ref or s.get("job_ref") != job_ref or not s["online"]:
+            raise Rejected("任务已变更，请刷新后核对任务")
+        expected = {"pause": "RUNNING", "resume": "PAUSE"}.get(action)
+        if not expected or s.get("gcode_state") != expected:
+            raise Rejected("当前状态不允许该操作")
+        label = "暂停" if action == "pause" else "继续"
+        self.store.add_event(key, "job_request", "info", "请求" + label + "打印")
+        try:
+            result = self.get(key).port.job_control(action, job_ref)
+        except DeviceError as exc:
+            self.store.add_event(key, "job_unconfirmed", "warning", label + "未确认：" + str(exc))
+            raise
+        self.store.add_event(key, "job_confirmed", "info", "已确认" + label + "打印")
+        return dict(result, id=key, model=s["model"], name=s["name"], can_control=False)
 
     def light(self, key, on):
         if not self.state(key)["can_control"]:

@@ -4,7 +4,7 @@ import json
 import secrets
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 import paho.mqtt.client as mqtt
 
@@ -30,8 +30,9 @@ def _exclusive(lock):
 class Device:
     _TIMEOUT = 8.0
 
-    def __init__(self, model, ip, serial, code, ca):
+    def __init__(self, model, ip, serial, code, ca, *, cloud_jobs=None):
         self.model = model
+        self._cloud_jobs = cloud_jobs
         self._pair = Pairing.load(model, ip, serial, code, ca)
         self._cv = threading.Condition()
         self._write_lock = threading.Lock()
@@ -45,6 +46,7 @@ class Device:
         self._frame = None
         self._frame_at = 0.0
         self._last_refresh = 0.0
+        self._job_command = self._job_result = None
 
     def start(self):
         with self._cv:
@@ -131,6 +133,8 @@ class Device:
                 self._modules = versions(info["module"])
             status = packet.get("print")
             if isinstance(status, dict):
+                if self._job_command == (status.get("command"), str(status.get("sequence_id"))):
+                    self._job_result = status.get("result")
                 self._state.accept(status, time.monotonic())
             system = packet.get("system")
             if (
@@ -146,6 +150,7 @@ class Device:
             now = time.monotonic()
             snapshot = self._state.snapshot(now, self._connected, self._modules.get("ota"))
             snapshot["modules"] = self._modules.copy()
+            snapshot["job_transport"] = "cloud" if self._cloud_jobs else "lan"
             # Retry a lost initial push or a stalled status stream, not each API poll.
             if self._connected and not snapshot["online"] and now - self._last_refresh > 300:
                 self._refresh()
@@ -165,6 +170,63 @@ class Device:
         ):
             raise DeviceError("Light change requires a fresh, idle printer with heaters off")
         return snapshot
+
+    def job_control(self, action: str, job_ref: str) -> dict:
+        transitions = {"pause": ("RUNNING", "PAUSE"), "resume": ("PAUSE", "RUNNING")}
+        if action not in transitions or not job_ref:
+            raise DeviceError("无效的打印操作或任务标识")
+        source, target = transitions[action]
+
+        def check():
+            s = self.snapshot()
+            if not s["online"] or s["age_s"] > 10 or s.get("job_ref") != job_ref:
+                raise DeviceError("设备离线、状态过期或任务已更换")
+            if s.get("gcode_state") != source or s.get("print_error") != 0 or s.get("hms"):
+                raise DeviceError("任务状态已变化或存在报警，请先检查设备")
+
+        check()
+        session = (
+            self._cloud_jobs.session(self._pair.serial)
+            if self._cloud_jobs
+            else nullcontext(self._publish)
+        )
+        with _exclusive(self._write_lock), session as publish, self._cv:
+            check()
+            state = self._state
+            previous = state.full_at
+            if time.monotonic() - previous > 4:
+                if not self._refresh() or not self._cv.wait_for(
+                    lambda: not self._connected or self._state is not state or state.full_at != previous,
+                    self._TIMEOUT,
+                ):
+                    raise DeviceError("未获取新鲜的完整状态，指令未发出")
+                check()
+            seq = _seq()
+            self._job_command, self._job_result = (action, seq), None
+            try:
+                if not publish("print", action, seq):
+                    raise DeviceError("指令未送达")
+
+                def changed():
+                    return (
+                        not self._connected
+                        or self._state is not state
+                        or state.data.get("gcode_state") != source
+                        or self._job_result not in (None, "success")
+                    )
+
+                # Some firmware sends just the transition, others ACK before moving.
+                if not self._cv.wait_for(changed, self._TIMEOUT):
+                    self._refresh()
+                    self._cv.wait_for(changed, self._TIMEOUT)
+                s = self.snapshot()
+                if self._job_result not in (None, "success"):
+                    raise DeviceError("打印机拒绝该指令，请检查固件授权和任务状态")
+                if not s["online"] or s.get("job_ref") != job_ref or s.get("gcode_state") != target:
+                    raise DeviceError("没有确认同一任务进入目标状态，请刷新检查；未自动重试")
+                return s
+            finally:
+                self._job_command = self._job_result = None
 
     def light(self, on: bool) -> dict:
         if not isinstance(on, bool):
