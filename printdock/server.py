@@ -1,0 +1,101 @@
+import json
+import os
+from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .application import Fleet, Printer, Rejected
+from .devices import Device, DeviceError
+from .http_api import routes
+from .insights import Insights
+from .mcp_api import McpEndpoint
+from .security import Access
+
+
+def create_app(fleet, access, hosts, resources, bridge=None, web=None):
+    mcp = McpEndpoint(fleet, access)
+
+    @asynccontextmanager
+    async def lifespan(_):
+        async with AsyncExitStack() as stack:
+            for server in mcp.servers.values():
+                await stack.enter_async_context(server.session_manager.run())
+            fleet.start()
+            try:
+                yield
+            finally:
+                fleet.stop()
+
+    app = FastAPI(title="PrintDock", lifespan=lifespan, redoc_url=None)
+    app.add_middleware(GZipMiddleware, minimum_size=1400)
+
+    @app.middleware("http")
+    async def secure(request: Request, call_next):
+        origin = request.headers.get("origin")
+        if origin and origin != f"{request.url.scheme}://{request.headers['host']}":
+            return JSONResponse({"detail": "只接受同源请求"}, 403)
+        if (
+            request.method not in ("GET", "HEAD")
+            and request.headers.get("sec-fetch-site") == "cross-site"
+        ):
+            return JSONResponse({"detail": "只接受同源请求"}, 403)
+        if request.url.path == "/mcp":
+            request.scope["path"] = "/mcp/"
+        r = await call_next(request)
+        r.headers.setdefault("Cache-Control", "no-store")
+        r.headers["X-Content-Type-Options"] = "nosniff"
+        r.headers["X-Frame-Options"] = "DENY"
+        r.headers["Referrer-Policy"] = "no-referrer"
+        if request.url.path != "/docs":
+            r.headers["Content-Security-Policy"] = (
+                "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
+            )
+        return r
+
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
+
+    @app.exception_handler(Rejected)
+    async def rejected(_, exc):
+        return JSONResponse({"detail": str(exc)}, exc.status)
+
+    @app.exception_handler(DeviceError)
+    async def device_error(_, exc):
+        return JSONResponse({"detail": str(exc)}, 502)
+
+    @app.get("/healthz")
+    def health():
+        return {"ok": fleet.thread.is_alive()}
+
+    app.include_router(routes(fleet, access, resources, bridge))
+    app.mount("/mcp", mcp)
+    if web:
+        app.mount("/", StaticFiles(directory=web, html=True))
+    return app
+
+
+def main():
+    conf = Path(os.environ.get("PRINTDOCK_CONFIG", "/etc/printdock/config.json"))
+    cfg = json.loads(conf.read_text("utf-8"))
+    from .bridge import Bridge
+
+    printers = {
+        key: Printer(
+            p["name"],
+            p["model"],
+            Device(p["model"], p["ip"], p["serial"], p["code"], str(conf.parent / "printer.cer")),
+        )
+        for key, p in cfg["printers"].items()
+    }
+    return create_app(
+        Fleet(printers, Insights(cfg["database"])),
+        Access(**cfg["keys"]),
+        cfg["hosts"],
+        conf.parent,
+        Bridge(cfg["bridge"]) if cfg.get("bridge") else None,
+        Path(__file__).resolve().parents[1] / "web" / "dist",
+    )

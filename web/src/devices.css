@@ -1,0 +1,108 @@
+.printer-grid,.lower { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px }
+.printer { --tone:var(--green); --bar:var(--accent); --pad:24px; border-radius:8px; background:var(--paper); min-width:0; overflow:hidden; border:1px solid var(--rule); container-type:inline-size }
+.printer.blue { --tone:var(--blue); --bar:#5299db }
+.printer.muted { --tone:var(--muted); --bar:var(--muted) }
+.printer.red { --tone:var(--red); --bar:var(--red) }
+.printer.amber { --tone:var(--orange); --bar:var(--orange) }
+.printer-body { padding:var(--pad); display:grid; grid-template-columns:30% minmax(0,1fr); gap:var(--pad); align-items:center }
+.product { position:relative; isolation:isolate; overflow:hidden; border-radius:6px; min-height:168px; height:100%; background:#ecf1f3; display:grid; place-items:center }
+.product::before { content:''; position:absolute; inset:0; background-image:radial-gradient(#99a8b35e .8px,transparent .9px); background-size:12px 12px }
+.product img { width:112%; transform:translateX(-5.5%); aspect-ratio:1; object-fit:contain; mix-blend-mode:multiply; filter:contrast(1.15) brightness(1.025) }
+.product .lucide { width:52px; height:52px; color:#768c97 }
+.job,.job h2 { min-width:0 }
+.job h2 { font-size:21px; overflow-wrap:anywhere }
+.job h2 a:hover { color:var(--green) }
+.badge { border-radius:20px; white-space:nowrap; display:inline-flex; gap:6px; align-items:center; padding:4px 10px; color:var(--tone); background:color-mix(in srgb,var(--tone) 9%,transparent); font-size:12px; font-weight:570 }
+.badge i { width:6px; height:6px; background:var(--tone) }
+.sub,.jobfoot { font-size:13px; color:var(--muted) }
+.sub { margin-top:4px; flex-wrap:wrap }
+.sub>span { border-left:1px solid var(--rule); padding-left:10px; margin-left:3px }
+.sub .lucide,.jobfoot .lucide { width:15px; height:15px }
+.titleline { margin-top:21px; align-items:baseline }
+.titleline span { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; font-weight:550 }
+.titleline strong { color:var(--tone); font-size:21px }
+progress { appearance:none; height:7px; width:100%; display:block; margin:7px 0 10px; border:0; border-radius:9px; overflow:hidden; background:var(--soft) }
+progress::-webkit-progress-bar { background:var(--soft) }
+progress::-webkit-progress-value { background:var(--bar); border-radius:9px; transition:width .25s }
+progress::-moz-progress-bar { background:var(--bar) }
+.jobfoot { gap:4px; flex-wrap:wrap }
+.jobfoot span { gap:5px }
+.metrics { border-top:1px solid var(--rule); margin:0 var(--pad); display:grid; grid-template-columns:repeat(3,1fr); padding:18px 0 20px }
+.metrics>div:not(:first-child) { border-left:1px solid var(--rule); padding-left:var(--pad) }
+.metrics .inline { display:flex; color:var(--muted); margin-bottom:4px; font-size:13px }
+.metrics svg { color:var(--orange) }
+.metrics>div:nth-child(2) svg { color:var(--blue) }
+.metrics>div:last-child svg { color:var(--green) }
+.metrics b { font-size:23px; line-height:1.2 }
+.metrics small { font-size:15px }
+.actions { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding:8px; border-top:1px solid var(--rule) }
+.actions>* { min-height:39px; font-size:14px; font-weight:500; justify-content:center; border-radius:5px }
+.actions a:last-child { color:var(--green) }
+.actions a:hover,.light:not(:disabled):hover { color:var(--green); background:var(--soft) }
+.light.lit svg { color:var(--orange); fill:color-mix(in srgb,var(--orange) 30%,transparent) }
+.lower { gap:40px; margin-top:36px }
+.lower h2 { font-size:18px }
+.materials,.logs { margin-top:15px; border-top:1px solid var(--rule) }
+.materials { padding-top:16px }
+.materials .inline { font-size:13px; color:var(--muted) }
+.materials .lucide { color:var(--blue); width:16px }
+.spools { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin-top:18px }
+.spools button { flex-direction:column; align-items:center; padding:6px 0; gap:2px; border-radius:6px }
+.spools button:hover { background:var(--soft) }
+.spools button>span:last-child { font-size:12px; color:var(--muted) }
+.spools button.engaged>span:last-child { color:var(--green); font-weight:600 }
+.reel { position:relative; display:grid; place-items:center; background-color:var(--filament,#c6ccce); background-image:repeating-radial-gradient(transparent 0 1.3px,#5553 1.4px 2px),conic-gradient(#0001,#fff4,#0002,#fff4,#0001); width:65%; max-width:78px; aspect-ratio:1; border-radius:50%; border:4px solid #5b6367; margin-bottom:8px; box-shadow:0 1px 2px #0002 }
+.reel::before { content:''; width:35%; aspect-ratio:1; border-radius:50%; border:4px solid #5b6367; background:var(--bg); box-shadow:inset 2px 3px 2px #0002 }
+.engaged .reel { outline:2px solid var(--accent); outline-offset:4px }
+.log { display:grid; grid-template-columns:60px minmax(0,1fr) auto; gap:12px; padding:13px 0; align-items:center; border-bottom:1px solid var(--rule); overflow-wrap:anywhere }
+.log span:first-child { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; font-weight:600 }
+.log span:first-child::before { content:''; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--accent); flex-shrink:0 }
+.log.warning span:first-child::before { background:var(--orange) }
+.log.error span:first-child::before { background:var(--red) }
+@container(max-width:525px) {
+  .printer-body,.metrics { --pad:16px }
+  .printer-body { grid-template-columns:27% minmax(0,1fr) }
+  .product { min-height:138px }
+  .job h2 { font-size:18px }
+  .job .sub,.jobfoot { font-size:12px }
+  .job .titleline { margin-top:12px }
+  .job .titleline strong { font-size:18px }
+  .metrics b { font-size:20px }
+  .metrics small { font-size:13px }
+  .actions>* { font-size:13px; gap:5px }
+}
+@container(max-width:430px) {
+  .printer-body,.metrics { --pad:12px }
+  .printer-body { gap:12px; grid-template-columns:25% minmax(0,1fr) }
+  .sub>span { padding-left:6px }
+  .job .split { gap:5px }
+  .product { min-height:115px }
+  .metrics { padding:12px 0 }
+  .metrics .inline { font-size:12px; gap:3px }
+  .actions { padding:3px }
+  .badge { padding:3px 7px }
+  .jobfoot svg.lucide { display:none }
+  .job h2 { font-size:16px }
+  .actions svg.lucide,.metrics svg.lucide { width:16px; height:16px }
+}
+@container(max-width:360px) {
+  .sub>span { display:none }
+  .metrics b { font-size:17px }
+  .metrics small { font-size:12px }
+  .metrics>div:not(:first-child) { padding-left:6px }
+  .actions>* { gap:3px; font-size:12px }
+}
+@media(max-width:1060px) {
+  .lower,.printer-grid { gap:16px }
+}
+@media(max-width:875px) {
+  .printer-grid,.lower { grid-template-columns:minmax(0,1fr) }
+  .lower { gap:26px; margin-top:26px }
+}
+@media(max-width:540px) {
+  .log { grid-template-columns:auto auto; gap:4px; font-size:13px }
+  .log time { grid-area:1/2; justify-self:end; font-size:12px }
+  .log span:nth-child(2) { grid-area:2/1/3/3 }
+  .spools .reel { border-width:3px }
+  .spools button { font-size:13px }
+}

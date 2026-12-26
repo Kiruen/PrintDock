@@ -1,0 +1,235 @@
+"""One MQTT session per printer, shared by user interfaces and AI tools."""
+
+import json
+import secrets
+import threading
+import time
+from contextlib import contextmanager
+
+import paho.mqtt.client as mqtt
+
+from . import media
+from .telemetry import Telemetry, versions
+from .transport import DeviceError, LocalClient, Pairing
+
+
+def _seq():
+    return str(secrets.randbelow(50000) + 10000)
+
+
+@contextmanager
+def _exclusive(lock):
+    if not lock.acquire(blocking=False):
+        raise DeviceError("A device operation is already in progress")
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+class Device:
+    _TIMEOUT = 8.0
+
+    def __init__(self, model, ip, serial, code, ca):
+        self.model = model
+        self._pair = Pairing.load(model, ip, serial, code, ca)
+        self._cv = threading.Condition()
+        self._write_lock = threading.Lock()
+        self._camera_lock = threading.Lock()
+        self._card_lock = threading.Lock()
+        self._client = None
+        self._connected = False
+        self._state = Telemetry()
+        self._modules = {}
+        self._version_seq = self._light_seq = self._ack = None
+        self._frame = None
+        self._frame_at = 0.0
+        self._last_refresh = 0.0
+
+    def start(self):
+        with self._cv:
+            if self._client is not None:
+                return
+            client = LocalClient(self._pair)
+            client.on_connect = self._on_connect
+            client.on_disconnect = self._on_disconnect
+            client.on_subscribe = self._on_subscribe
+            client.on_message = self._on_message
+            client.connect_async(self._pair.serial, 8883, keepalive=20)
+            self._client = client
+            client.loop_start()
+
+    def stop(self):
+        with self._cv:
+            client, self._client = self._client, None
+            self._connected = False
+            self._cv.notify_all()
+        if client is not None:
+            client.disconnect()
+            client.loop_stop()
+        self._frame = None
+
+    def _on_connect(self, client, userdata, flags, reason, properties):
+        with self._cv:
+            if client is not self._client or reason.is_failure:
+                return
+            self._connected = False
+            self._state = Telemetry()
+            self._modules = {}
+            self._ack = self._light_seq = None
+            self._cv.notify_all()
+            client.subscribe(f"device/{self._pair.serial}/report")
+
+    def _on_disconnect(self, client, userdata, flags, reason, properties):
+        with self._cv:
+            if client is self._client:
+                self._connected = False
+                self._cv.notify_all()
+
+    def _on_subscribe(self, client, userdata, mid, reasons, properties):
+        with self._cv:
+            if client is not self._client or any(r.is_failure for r in reasons):
+                return
+            self._connected = True
+            self._version_seq = _seq()
+            self._publish("info", "get_version", self._version_seq)
+            self._refresh()
+
+    def _publish(self, group, command, seq, **args):
+        payload = {group: {"command": command, "sequence_id": seq, **args}}
+        info = self._client.publish(
+            f"device/{self._pair.serial}/request",
+            json.dumps(payload),
+            qos=0,
+            retain=False,
+        )
+        return info.rc == mqtt.MQTT_ERR_SUCCESS
+
+    def _refresh(self):
+        self._last_refresh = time.monotonic()
+        return self._publish("pushing", "pushall", _seq())
+
+    def _on_message(self, client, userdata, message):
+        if message.retain or len(message.payload) > 512 * 1024:
+            return
+        try:
+            packet = json.loads(message.payload)
+        except (ValueError, RecursionError):
+            return
+        if not isinstance(packet, dict):
+            return
+        with self._cv:
+            if client is not self._client or not self._connected:
+                return
+            info = packet.get("info")
+            if (
+                isinstance(info, dict)
+                and info.get("command") == "get_version"
+                and str(info.get("sequence_id")) == self._version_seq
+                and isinstance(info.get("module"), list)
+            ):
+                self._modules = versions(info["module"])
+            status = packet.get("print")
+            if isinstance(status, dict):
+                self._state.accept(status, time.monotonic())
+            system = packet.get("system")
+            if (
+                isinstance(system, dict)
+                and system.get("command") == "ledctrl"
+                and str(system.get("sequence_id")) == self._light_seq
+            ):
+                self._ack = system.get("result") == "success"
+            self._cv.notify_all()
+
+    def snapshot(self) -> dict:
+        with self._cv:
+            now = time.monotonic()
+            snapshot = self._state.snapshot(now, self._connected, self._modules.get("ota"))
+            snapshot["modules"] = self._modules.copy()
+            # Retry a lost initial push or a stalled status stream, not each API poll.
+            if self._connected and not snapshot["online"] and now - self._last_refresh > 300:
+                self._refresh()
+            return snapshot
+
+    def _require_idle(self):
+        snapshot = self.snapshot()
+        if (
+            not snapshot["online"]
+            or snapshot["age_s"] > 10
+            or snapshot.get("gcode_state") not in ("IDLE", "FINISH")
+            or snapshot.get("nozzle_target_temper") != 0
+            or snapshot.get("bed_target_temper") != 0
+            or snapshot.get("print_error") != 0
+            or snapshot.get("hms")
+            or snapshot["light"] not in ("on", "off")
+        ):
+            raise DeviceError("Light change requires a fresh, idle printer with heaters off")
+        return snapshot
+
+    def light(self, on: bool) -> dict:
+        if not isinstance(on, bool):
+            raise DeviceError("Expected a boolean light state")
+        mode = "on" if on else "off"
+        with _exclusive(self._write_lock), self._cv:
+            self._require_idle()
+            state = self._state
+            # Heartbeat-only deltas can mask stale job data. Confirm the idle
+            # guard against a recent full snapshot before a physical action.
+            if time.monotonic() - state.full_at > 4:
+                previous = state.full_at
+                refreshed = self._refresh() and self._cv.wait_for(
+                    lambda: (
+                        not self._connected
+                        or state is not self._state
+                        or state.full_at != previous
+                        or state.data.get("gcode_state") not in ("IDLE", "FINISH")
+                    ),
+                    self._TIMEOUT,
+                )
+                if not refreshed or state is not self._state or state.full_at == previous:
+                    raise DeviceError("Could not confirm fresh idle state")
+            current = self._require_idle()
+            if current["light"] == mode:
+                return current
+            self._light_seq, self._ack = _seq(), None
+            try:
+                sent = self._publish(
+                    "system",
+                    "ledctrl",
+                    self._light_seq,
+                    led_node="chamber_light",
+                    led_mode=mode,
+                    led_on_time=500,
+                    led_off_time=500,
+                    loop_times=0,
+                    interval_time=0,
+                )
+                done = sent and self._cv.wait_for(
+                    lambda: (
+                        not self._connected
+                        or state is not self._state
+                        or self._ack is False
+                        or (self._ack is True and state.data.get("light") == mode)
+                    ),
+                    self._TIMEOUT,
+                )
+                if not done or not self._connected or state is not self._state or not self._ack:
+                    raise DeviceError("Light change unconfirmed; check printer before retrying")
+                return self.snapshot()
+            finally:
+                self._light_seq = self._ack = None
+
+    def frame(self) -> bytes:
+        with self._camera_lock:
+            if not self.snapshot()["online"]:
+                raise DeviceError("Printer offline")
+            if self._frame is None or time.monotonic() - self._frame_at > 2:
+                self._frame = media.camera(self._pair)
+                self._frame_at = time.monotonic()
+            return self._frame
+
+    def files(self, folder: str = "/") -> list[dict]:
+        with _exclusive(self._card_lock):
+            if not self.snapshot()["online"]:
+                raise DeviceError("Printer offline")
+            return media.files(self._pair, folder)

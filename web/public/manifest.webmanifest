@@ -1,0 +1,9 @@
+{
+  "name": "PrintDock · 3D 打印工作台",
+  "short_name": "PrintDock",
+  "display": "standalone",
+  "start_url": "/",
+  "theme_color": "#087955",
+  "background_color": "#f4f6f7",
+  "icons": [{ "src": "/mark.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
