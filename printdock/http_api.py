@@ -68,7 +68,7 @@ def routes(fleet: Fleet, access: Access, resources, bridge):
 
     @root.post("/session")
     def login(login: Login, request: Request, response: Response):
-        role = access.verify(login.token)
+        role = access.login(login.token)
         if not role:
             raise HTTPException(401, "访问密钥无效")
         access.revoke(request.cookies.get(COOKIE))
