@@ -102,6 +102,49 @@ def tools(fleet: Fleet, admin: bool):
         """List automation ids, alert conditions, units, limits and thresholds."""
         return fleet.store.rules()
 
+    if fleet.library:
+
+        @m.tool()
+        def evidence_timeline(
+            printer_id: str,
+            limit: int = 6,
+            before: int = 0,
+            job: int | None = None,
+            layer: int | None = None,
+        ) -> dict:
+            """Read retained state, frame hashes, capture bounds and detector scores."""
+            return fleet.monitor.timeline(printer_id, limit, before, job, layer)
+
+        @m.tool()
+        def evidence_image(printer_id: str, record: int) -> Image:
+            """Load a previously recorded private JPEG only when requested."""
+            data = fleet.monitor.archive.image(printer_id, record)
+            if not data:
+                raise ValueError("No retained image")
+            return Image(data=data, format="jpeg")
+
+        @m.tool()
+        def find_assets(query: str = "", limit: int = 10) -> dict:
+            """Search source models, part names, original plates, sliced caches and past jobs. Name matches are not proof."""
+            return {
+                "assets": fleet.library.vault.search(query, limit),
+                "jobs": fleet.library.vault.history(query, limit),
+            }
+
+        @m.tool()
+        def inspect_asset(asset: str) -> dict:
+            """List source parts and provenance before layout."""
+            return fleet.library.vault.get(asset)
+
+        if admin:
+
+            @m.tool()
+            def prepare_plate(asset: str, part: str, copies: int, printer: str, material: str) -> dict:
+                """Build one printable plate from an exact part instance id. Never dispatches."""
+                return fleet.library.plan(
+                    asset=asset, part=part, copies=copies, printer=printer, material=material
+                )
+
     if admin:
 
         @m.tool()

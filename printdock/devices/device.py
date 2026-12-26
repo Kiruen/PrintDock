@@ -48,6 +48,13 @@ class Device:
         self._last_refresh = 0.0
         self._job_command = self._job_result = None
 
+    def matches_serial(self, value):
+        return value == self._pair.serial
+
+    def use_cloud(self, settings):
+        with self._write_lock:
+            self._cloud_jobs = settings
+
     def start(self):
         with self._cv:
             if self._client is not None:
@@ -295,3 +302,13 @@ class Device:
             if not self.snapshot()["online"]:
                 raise DeviceError("Printer offline")
             return media.files(self._pair, folder)
+
+    def cache_file(self, name, size):
+        def idle():
+            s = self.snapshot()
+            return s["online"] and s.get("gcode_state") in ("IDLE", "FINISH", "FAILED")
+
+        with _exclusive(self._card_lock):
+            if not idle():
+                raise DeviceError("Printer busy")
+            return media.cache_file(self._pair, name, size, idle)

@@ -57,7 +57,11 @@ class _CardReader(ftplib.FTP_TLS):
         self.prot_p()
 
     def ntransfercmd(self, cmd, rest=None):
-        if cmd != "LIST" or rest is not None or not self._prot_p:
+        if (
+            (cmd != "LIST" and cmd != getattr(self, "approved_read", None))
+            or rest is not None
+            or not self._prot_p
+        ):
             raise DeviceError("Only encrypted directory listing is supported")
         raw, size = ftplib.FTP.ntransfercmd(self, cmd)
         with raw:
@@ -127,3 +131,36 @@ def files(pair: Pairing, folder: str) -> list[dict]:
             return ftp.entries()
     except ftplib.all_errors:
         raise DeviceError("Local SD directory unavailable") from None
+
+
+def cache_file(pair, name, size, still_idle):
+    if (
+        not name.isprintable()
+        or any(c in name for c in "/\\:")
+        or len(name) > 240
+        or not name.lower().endswith((".3mf", ".gcode", ".stl"))
+        or not 0 < size <= 48 * 1024**2
+    ):
+        raise DeviceError("Unsupported cache entry")
+    try:
+        with closing(_CardReader(context=pair.tls, timeout=6)) as ftp:
+            ftp.open_card(pair)
+            ftp.cwd("/cache")
+            ftp.voidcmd("TYPE I")
+            ftp.approved_read = "RETR " + name
+            buf = bytearray()
+            end = time.monotonic() + 50
+            with ftp.transfercmd(ftp.approved_read) as stream:
+                while len(buf) <= size:
+                    if time.monotonic() > end or not still_idle():
+                        raise DeviceError("Sync interrupted")
+                    chunk = stream.recv(65536)
+                    if not chunk:
+                        break
+                    buf.extend(chunk)
+            ftp.voidresp()
+            if len(buf) != size:
+                raise DeviceError("Size changed during sync")
+            return bytes(buf)
+    except ftplib.all_errors:
+        raise DeviceError("Cache not available") from None

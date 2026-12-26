@@ -8,9 +8,14 @@ import { IconButton, Modal, Problem, Toggle, Wait } from './shared'
 import { Overview } from './Overview'
 import { PrinterView } from './PrinterView'
 import { Audit, Rules, Tools } from './Workspace'
+import { Library } from './Library'
+import { Evidence } from './Evidence'
+import { Cloud } from './Cloud'
+import { Archive, ScanEye } from 'lucide-react'
 
 const pages = [
   ['home', '设备', LayoutGrid], ['stats', '统计', ChartColumn],
+  ['library','资产',Archive],['evidence','现场',ScanEye],
   ['events', '事件', Activity], ['rules', '自动化', BellRing], ['tools', '工具箱', Blocks],
 ] as const
 const route = () => location.hash.slice(1).split('/')
@@ -76,6 +81,9 @@ export function Console({ admin, theme, logout }: { admin: boolean; theme: React
     <main className="wrap">
       {offline && <Problem error={offline} retry={mutate}/>}
       {!data ? !offline && <Wait/> : page === 'events' ? <Audit printers={printers} admin={admin}/> :
+        page==='library'? <Library printers={printers} admin={admin}/> :
+        page==='evidence'? <Evidence key={location.hash} printers={printers} admin={admin} id={id} job={tab}/> :
+        page==='cloud'&&admin?<Cloud printers={printers}/> :
         page === 'rules' ? <Rules admin={admin}/> : page === 'tools' ? <Tools printers={printers}/> :
         page === 'stats' || (page === 'printer' && selected)
           ? <PrinterView key={page + id + tab} printers={printers} active={selected ?? printers[0]} tab={page === 'stats' ? 'stats' : tab} admin={admin && !offline}/>
@@ -89,6 +97,7 @@ export function Console({ admin, theme, logout }: { admin: boolean; theme: React
     </Modal>}
     {popup === 'account' && <Modal close={close} title="终端设置">
       <div className="setting split">当前权限<strong>{admin ? '管理员' : '仅查看'}</strong></div>
+      {admin&&<a className="setting link" href="#cloud" onClick={close}>拓竹云授权</a>}
       <div className="setting split">浏览器通知{alertSupported ? <Toggle label="浏览器通知" checked={alerts && Notification.permission === 'granted'} onChange={async value => {
         if (value && await Notification.requestPermission() !== 'granted') return setError(new Error('浏览器未授予通知权限'))
         setAlerts(value)

@@ -72,6 +72,17 @@ def create_app(fleet, access, hosts, resources, bridge=None, web=None):
         return {"ok": fleet.thread.is_alive()}
 
     app.include_router(routes(fleet, access, resources, bridge))
+    if fleet.library:
+        from .library.service import api
+
+        app.include_router(api(fleet.library, access))
+        from .monitoring.service import api as monitor_api
+
+        app.include_router(monitor_api(fleet.monitor, access))
+        from .cloud_link import Link
+        from .cloud_link import routes as cloud_routes
+
+        app.include_router(cloud_routes(Link(fleet.library.vault.path.parent, fleet.printers), access))
     app.mount("/mcp", mcp)
     if web:
         app.mount("/", StaticFiles(directory=web, html=True))
@@ -104,8 +115,16 @@ def main():
         )
         for key, p in cfg["printers"].items()
     }
+    fleet = Fleet(printers, Insights(cfg["database"]))
+    if os.getenv("PRINTDOCK_DATA"):
+        from .library.service import Library
+
+        fleet.library = Library(fleet, os.environ["PRINTDOCK_DATA"])
+        from .monitoring.service import Monitor
+
+        fleet.monitor = Monitor(fleet)
     return create_app(
-        Fleet(printers, Insights(cfg["database"])),
+        fleet,
         Access(**cfg["keys"]),
         cfg["hosts"],
         conf.parent,

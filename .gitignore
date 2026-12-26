@@ -9,6 +9,8 @@ __pycache__/
 .env*
 config.json
 cloud-jobs.json
+links.json
+*.onnx
 keys.json
 *.cer
 *.pem
@@ -16,6 +18,10 @@ keys.json
 *.3mf
 *.gcode
 *.sqlite*
+*.part
+*.jpg
+*.stl
+.printdock/
 private/
 web/node_modules/
 web/dist/

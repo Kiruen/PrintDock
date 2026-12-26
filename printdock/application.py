@@ -67,6 +67,8 @@ class Fleet:
     def __init__(self, printers: dict[str, Printer], store: Insights):
         self.printers = printers
         self.store = store
+        self.library = None
+        self.monitor = None
         self.stop_signal = Event()
         self.thread = Thread(target=self._sample, daemon=True)
         self.last_sample = {}
@@ -75,18 +77,28 @@ class Fleet:
         for printer in self.printers.values():
             printer.port.start()
         self.thread.start()
+        if self.library:
+            self.library.worker.start()
+        if self.monitor:
+            for thread in self.monitor.threads:
+                thread.start()
 
     def _sample(self):
         while not self.stop_signal.wait(5):
             for key in self.printers:
                 try:
-                    self.store.ingest(key, self.state(key))
+                    snapshot = self.state(key)
+                    self.store.ingest(key, snapshot)
                     self.last_sample[key] = time.monotonic()
+                    if self.library:
+                        self.library.vault.observe(key, snapshot)
                 except Exception as exc:
                     logging.error("Sampler: %s %s", key, type(exc).__name__)
 
     def stop(self):
         self.stop_signal.set()
+        if self.library:
+            self.library.shutdown.set()
         self.thread.join(timeout=12)
         for printer in self.printers.values():
             printer.port.stop()
