@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowUp, Download, File, FlipHorizontal, Folder, Maximize, RefreshCw } from 'lucide-react'
 import useSWR from 'swr'
 import { endpoint, response } from './api'
@@ -7,6 +7,8 @@ import { Light, Materials, PrinterCard } from './Overview'
 import { Chart } from './Chart'
 import { Bridge } from './Bridge'
 import { IconButton, Problem, Segments, Wait } from './shared'
+
+const Control = lazy(()=>import('./Control'))
 
 function Camera({ p, admin }: { p: Printer; admin: boolean }) {
   const [interval, setInterval] = useState(0)
@@ -171,8 +173,8 @@ export function PrinterView({ printers, active: p, tab = 'detail', admin }: { pr
         </select>
       </div>
       <Segments label="设备页" value={tab} onChange={t => {location.hash = 'printer/' + p.id + '/' + t}}
-        options={[[ 'detail','概况'], ['camera','相机'], ['files','文件'], ['stats','统计']]}/>
+        options={[[ 'detail','概况'], ['control','控制'], ['camera','相机'], ['files','文件'], ['stats','统计']]}/>
     </div>
-    {tab === 'camera' ? <Camera p={p} admin={admin}/> : tab === 'files' ? <Files p={p}/> : tab === 'stats' ? <Statistics p={p}/> : <Details p={p} admin={admin}/>}
+    {tab==='control'?<Suspense fallback={<Wait/>}><Control key={p.id} p={p} admin={admin}/></Suspense>:tab === 'camera' ? <Camera p={p} admin={admin}/> : tab === 'files' ? <Files p={p}/> : tab === 'stats' ? <Statistics p={p}/> : <Details p={p} admin={admin}/>}
   </>
 }

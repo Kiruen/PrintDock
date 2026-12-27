@@ -10,6 +10,7 @@ from dataclasses import replace
 import paho.mqtt.client as mqtt
 
 from . import media
+from .controls import guard
 from .discovery import mac_for
 from .telemetry import Telemetry, versions
 from .transport import DeviceError, LocalClient, Pairing
@@ -50,6 +51,7 @@ class Device:
         self._frame_at = 0.0
         self._last_refresh = 0.0
         self._job_command = self._job_result = None
+        self._motion_until = 0.0
 
     def matches_serial(self, value):
         return value == self._pair.serial
@@ -187,6 +189,8 @@ class Device:
             return snapshot
 
     def _require_idle(self):
+        if time.monotonic() < self._motion_until:
+            raise DeviceError("前一动作尚在保护期")
         snapshot = self.snapshot()
         if (
             not snapshot["online"]
@@ -307,6 +311,69 @@ class Device:
                 return s
             finally:
                 self._job_command = self._job_result = None
+
+    def control(self, key, value):
+        with _exclusive(self._write_lock):
+            op = guard(self.snapshot(), key, value, self.model)
+            session = (
+                self._cloud_jobs.session(self._pair.serial)
+                if self._cloud_jobs
+                else nullcontext(self._publish)
+            )
+            with session as publish, self._cv:
+                state = self._state
+                prev = state.full_revision
+                if (
+                    not prev
+                    or not self._refresh()
+                    or not self._cv.wait_for(
+                        lambda: state is not self._state or state.full_revision != prev or not self._connected,
+                        self._TIMEOUT,
+                    )
+                    or state is not self._state
+                    or not self._connected
+                ):
+                    raise DeviceError("未收到完整状态，未下发动作")
+                now = self.snapshot()
+                guard(now, key, value, self.model)
+                if op.matches(now, value):
+                    return "unchanged"
+                if (
+                    key not in ("cool", "nozzle_off", "bed_off")
+                    and time.monotonic() < self._motion_until
+                ):
+                    raise DeviceError("前一动作尚在保护期，请等待并核对现场")
+                command, args = op.payload(value)
+                seq = _seq()
+                self._job_command, self._job_result = (command, seq), None
+                if op.group in ("耗材", "定位"):
+                    self._motion_until = time.monotonic() + (
+                        60 if key in ("home", "load", "unload", "ams") else 8
+                    )
+                try:
+                    if not publish("print", command, seq, **args):
+                        raise DeviceError("投递未确认，勿重复操作")
+
+                    def done():
+                        return (
+                            state is not self._state
+                            or not self._connected
+                            or self._job_result not in (None, "success")
+                            or op.matches(state.data, value)
+                            or (not op.field and self._job_result == "success")
+                        )
+
+                    self._cv.wait_for(done, self._TIMEOUT)
+                    if self._job_result not in (None, "success"):
+                        raise DeviceError("固件拒绝动作，请检查授权")
+                    if state is self._state and self._connected:
+                        if op.matches(state.data, value):
+                            return "observed"
+                        if self._job_result == "success":
+                            return "acknowledged"
+                    raise DeviceError("未收到设备确认，请检查现场，勿重复操作")
+                finally:
+                    self._job_command = self._job_result = None
 
     def light(self, on: bool) -> dict:
         if not isinstance(on, bool):

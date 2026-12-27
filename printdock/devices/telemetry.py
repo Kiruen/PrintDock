@@ -129,6 +129,7 @@ class Telemetry:
         self.data = {}
         self.updated_at = None
         self.full_at = None
+        self.full_revision = 0
         self._job = {}
         self._job_ref = None
 
@@ -138,6 +139,7 @@ class Telemetry:
         data = _fields(report, PRINT_FIELDS)
         full = "gcode_state" in data and "nozzle_temper" in data and report.get("msg", 0) in (0, "0")
         if full:
+            self.full_revision += 1
             self.full_at = now
             self.data = {}
         if "gcode_state" in report and "gcode_state" not in data:

@@ -29,6 +29,14 @@
 
 仅对工作台自己生成的切片开放管理员打印预检。POST /api/library/assets/{id}/preflight 返回一次性 ticket；现场确认后在 60 秒内 POST 同资产的 /start，携带 ticket、bed_clear 和 spool_ready。限定 0.4 mm 喷嘴、外置料架，打印前确认板材、耗材及设备匹配。通过 FTPS 上传和比对，再发送 [project_file](https://github.com/Doridian/OpenBambuAPI/blob/main/mqtt.md#printproject_file)。设备或固件可能拒绝，未确认时请核查现场，切勿自动重试。
 
+## 设备维护
+
+进入设备的「控制」页查看机型对应的动作。P1S 25 项，A1 21 项。动作清单代表驱动能力，不保证固件授权。参考 [OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI/blob/main/mqtt.md) 与 [ha-bambulab](https://github.com/greghesp/ha-bambulab/blob/main/custom_components/bambu_lab/pybambu/commands.py)。
+
+- GET /api/printers/{id}/controls 查询动作和参数范围，POST 同路径的 /preview 提交 action 和可选整数 value，返回 30 秒有效的一次性票据。/execute 要求 ticket 和现场确认 onsite。仅管理员可预检和执行。
+- MCP 工具：maintenance_controls、preview_maintenance、execute_maintenance。必须由现场人员明确确认本次动作。不要重试未确认动作。温控回读仅确认目标设定值，不代表已经达到温度，也没有离场自动断热保证。
+- 只接受预定义动作。加热或移动前核对料路、材料、打印板和运动空间。定位为绝对坐标，需先归零。动作记录与耗时按追踪号在事件页查询。
+
 ## 本地启动
 
 需要 Python 3.10+、Node 22、打印机局域网访问码、序列号和 Bambu Studio 自带的 printer.cer。固件及局域网必须允许相应连接。仅对自己有权限管理的设备使用。

@@ -107,7 +107,7 @@ export function PrinterCard({ p, admin }: { p: Printer; admin: boolean }) {
       <a href={base + 'files'}><FolderOpen/>文件</a>
       {admin && p.job_ref && (p.gcode_state === 'RUNNING' || p.gcode_state === 'PAUSE')
         ? <JobButton key={p.job_ref} p={p}/> : <Light p={p} admin={admin}/>}
-      <a href={base + 'detail'}>详情<ChevronRight/></a>
+      <a href={base + (admin?'control':'detail')}>{admin?'控制':'详情'}<ChevronRight/></a>
     </div>
   </article>
 }

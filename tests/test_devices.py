@@ -467,3 +467,42 @@ def test_discovery(printer, monkeypatch, case):
     assert (printer.snapshot()["network"]["ip"] == ip) == (case == "ok")
     assert fleet.store.add_event.called == (case == "ok")
     assert wrap.called == (case in ("ok", "wrong_cert"))
+
+
+@pytest.mark.parametrize(
+    "case", ["observed", "acknowledged", "denied", "changed", "timeout", "unchanged"]
+)
+def test_control_readback(printer, case):
+    c = printer._client
+    c.receive(print=full())
+
+    def reply(d):
+        if d["command"] == "pushall":
+            c.receive(
+                print=full(
+                    bed_target_temper=55 if case == "unchanged" else 0,
+                    gcode_state="RUNNING" if case == "changed" else "IDLE",
+                )
+            )
+            return
+        assert d["param"] == "M140 S55\n"
+        if case == "observed":
+            c.receive(print=push(bed_target_temper=55))
+        elif case in ("denied", "acknowledged"):
+            c.receive(
+                print={
+                    "command": "gcode_line",
+                    "sequence_id": d["sequence_id"],
+                    "result": "success" if case == "acknowledged" else "fail",
+                }
+            )
+
+    c.reply = reply
+    if case in ("observed", "acknowledged", "unchanged"):
+        assert printer.control("bed", 55) == case
+    else:
+        with pytest.raises(device.DeviceError):
+            printer.control("bed", 55)
+    assert sum(d["command"] == "gcode_line" for _, d in c.sent) == int(
+        case not in ("changed", "unchanged")
+    )

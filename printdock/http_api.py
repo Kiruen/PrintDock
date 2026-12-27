@@ -25,6 +25,16 @@ class Light(Body):
     on: StrictBool
 
 
+class Preview(Body):
+    action: str = Field(max_length=32)
+    value: StrictInt | None = None
+
+
+class Execute(Body):
+    ticket: str = Field(max_length=64)
+    onsite: StrictBool
+
+
 class JobCommand(Body):
     action: Literal["pause", "resume"]
     job_ref: str = Field(pattern="^[0-9a-f]{32}$")
@@ -140,6 +150,18 @@ def routes(fleet: Fleet, access: Access, resources, bridge):
     @api.post("/printers/{key}/light", dependencies=write)
     def light(key: str, body: Light):
         return fleet.light(key, body.on)
+
+    @api.get("/printers/{key}/controls")
+    def controls(key: str):
+        return fleet.maintenance.list(key)
+
+    @api.post("/printers/{key}/controls/preview", dependencies=write)
+    def preview(key: str, body: Preview):
+        return fleet.maintenance.preview(key, body.action, body.value)
+
+    @api.post("/printers/{key}/controls/execute", dependencies=write)
+    def execute(key: str, body: Execute):
+        return fleet.maintenance.execute(key, body.ticket, body.onsite)
 
     @api.get("/printers/{key}/history")
     def history(key: str, hours: Hours = 24, limit: Limit = 300):

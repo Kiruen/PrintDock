@@ -63,8 +63,8 @@ export function Console({ admin, theme, logout }: { admin: boolean; theme: React
   }, [])
   const destinations: [string, string][] = [
     ...pages.map(([url, text]): [string, string] => [url, text]),
-    ...printers.flatMap(p => ['概况', '相机', '文件', '统计'].map((label, i): [string, string] =>
-      ['printer/' + p.id + '/' + ['detail', 'camera', 'files', 'stats'][i], p.name + ' · ' + label])),
+    ...printers.flatMap(p => ['概况', '相机', '文件', '统计','控制'].map((label, i): [string, string] =>
+      ['printer/' + p.id + '/' + ['detail', 'camera', 'files', 'stats','control'][i], p.name + ' · ' + label])),
   ]
   const results = destinations.filter(([, label]) => label.toLowerCase().includes(q.trim().toLowerCase()))
   return <>
@@ -86,7 +86,7 @@ export function Console({ admin, theme, logout }: { admin: boolean; theme: React
         page==='cloud'?admin?<Cloud printers={printers}/>:<><h1 className="title">拓竹云授权</h1><p>当前仅可查看，请使用管理员口令重新登录。</p><button className="outline" onClick={async()=>{await logout();nav('cloud')}}>切换账号</button></> :
         page === 'rules' ? <Rules admin={admin}/> : page === 'tools' ? <Tools printers={printers}/> :
         page === 'stats' || (page === 'printer' && selected)
-          ? <PrinterView key={page + id + tab} printers={printers} active={selected ?? printers[0]} tab={page === 'stats' ? 'stats' : tab} admin={admin && !offline}/>
+          ? <PrinterView key={page + id + tab} printers={printers} active={tab==='control'?selected:selected ?? printers[0]} tab={page === 'stats' ? 'stats' : tab} admin={admin && !offline}/>
           : <Overview printers={printers} admin={admin && !offline} logs={logs} refresh={mutate}/>}
     </main>
     {popup === 'search' && <Modal close={close} title="快速前往">

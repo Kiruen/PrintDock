@@ -241,6 +241,29 @@ test('local 3MF preflight updates costs per plate, validates thumbnails and neve
   expect(errors).toEqual([])
 })
 
+test('idle controls require an explicit preview and onsite confirmation',async({page})=>{
+ await mock(page)
+ await page.setViewportSize({width:320,height:820})
+ let sent=0
+ await page.route('**/api/printers/a1/controls**',route=>{
+   const path=route.request().url()
+   if(path.endsWith('/execute'))sent++
+   return route.fulfill({json:path.endsWith('/execute')?{message:'状态回读已确认',trace:'demo',elapsed_ms:10}:
+     path.endsWith('/preview')?{label:'热床温度',group:'温控',ticket:'one'}:
+     [{id:'bed',group:'温控',label:'热床温度',limits:[30,90],unit:'°C'},{id:'center',label:'回到中心',group:'定位',limits:[]}]})
+ })
+ await page.goto('/#printer/a1/control')
+ await expect(page.getByText('回到中心')).toBeDisabled()
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(320)
+ await page.getByRole('button',{name:'设置热床温度'}).click()
+ await page.getByText('确认执行').click()
+ expect(sent).toBe(0)
+ await page.locator('dialog input[required]').check()
+ await page.getByText('确认执行').click()
+ await expect(page.getByText(/状态回读已确认/)).toBeVisible()
+ expect(sent).toBe(1)
+})
+
 test('LAN cloud link preserves the selected printer without requesting credentials',async({page})=>{
  await mock(page)
  await page.goto('/#cloud/a1')

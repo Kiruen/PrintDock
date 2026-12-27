@@ -9,6 +9,7 @@ from typing import Protocol
 from .advisor import inspect_fleet
 from .devices import DeviceError
 from .insights import Insights
+from .maintenance import Maintenance
 
 
 class Port(Protocol):
@@ -18,6 +19,7 @@ class Port(Protocol):
     def frame(self) -> bytes: ...
     def files(self, folder: str) -> list: ...
     def light(self, on: bool) -> dict: ...
+    def control(self, key: str, value: int | None) -> str: ...
     def job_control(self, action: str, job_ref: str) -> dict: ...
 
 
@@ -73,6 +75,7 @@ class Fleet:
         self.thread = Thread(target=self._sample, daemon=True)
         self.last_sample = {}
         self.discovery = None
+        self.maintenance = Maintenance(self)
 
     def start(self):
         for printer in self.printers.values():

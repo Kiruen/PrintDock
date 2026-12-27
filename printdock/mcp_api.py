@@ -4,7 +4,7 @@ from typing import Annotated
 
 from mcp.server.fastmcp import FastMCP, Image
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import Field, StrictBool
+from pydantic import Field, StrictBool, StrictInt
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 
@@ -145,7 +145,22 @@ def tools(fleet: Fleet, admin: bool):
                     asset=asset, part=part, copies=copies, printer=printer, material=material
                 )
 
+    @m.tool()
+    def maintenance_controls(printer_id: str) -> list[dict]:
+        """Model-specific actions. Listing is not proof of firmware permission."""
+        return fleet.maintenance.list(printer_id)
+
     if admin:
+
+        @m.tool()
+        def preview_maintenance(printer_id: str, action: str, value: StrictInt | None = None) -> dict:
+            """Prepare a 30 second single-use confirmation. Never moves or heats the machine."""
+            return fleet.maintenance.preview(printer_id, action, value)
+
+        @m.tool()
+        def execute_maintenance(printer_id: str, ticket: str, onsite: StrictBool) -> dict:
+            """Physical action. Requires explicit on-site user confirmation for this exact preview. Never retry."""
+            return fleet.maintenance.execute(printer_id, ticket, onsite)
 
         @m.tool()
         def pause_print(printer_id: str, job_ref: str) -> dict:
