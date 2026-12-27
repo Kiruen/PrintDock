@@ -209,6 +209,24 @@ def test_card_sync(env):
     assert v.history()[0]["name_matches"]
 
 
+@pytest.mark.parametrize("status", [200, 400, 403, 429, 503])
+def test_cn_sms(env, tmp_path, status):
+    def remote(request):
+        assert str(request.url) == "https://api.bambulab.cn/v1/user-service/user/sendsmscode"
+        assert b'"phone"' in request.content and b"codeLogin" in request.content
+        return httpx.Response(status, json={} if status == 200 else {"error": "private"})
+
+    link = Link(tmp_path, env[0].printers, httpx.MockTransport(remote))
+    body = Account(region="cn", account="10000000000")
+    if status == 200:
+        assert link.authenticate(None, body)["requested"]
+    else:
+        with pytest.raises(Rejected, match=f"短信验证码申请.*{status}") as error:
+            link.authenticate(None, body)
+        assert "private" not in str(error.value)
+    assert not link.links
+
+
 def test_link(env, tmp_path):
     f, p = env
 
