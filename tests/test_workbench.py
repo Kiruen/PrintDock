@@ -256,7 +256,13 @@ def test_link(env, tmp_path):
 
 def test_private_api(env, tmp_path):
     f, p = env
-    with TestClient(create_app(f, Access("a" * 32, "b" * 32), ["testserver"], tmp_path)) as c:
+    hosts = ["testserver", "dock.example.ts.net"]
+    with TestClient(create_app(f, Access("a" * 32, "b" * 32), hosts, tmp_path)) as c:
+        url = "/api/cloud/secure?printer=p"
+        assert c.get(url).status_code == 401
+        redirect = c.get(url, headers=ADMIN, follow_redirects=False)
+        assert redirect.status_code == 303
+        assert redirect.headers["location"] == "https://dock.example.ts.net/#cloud/p"
         assert c.get("/api/library/search").status_code == 401
         path = "/api/library/import?name=demo.3mf"
         assert c.post(path, headers=READ, content=document()).status_code == 403

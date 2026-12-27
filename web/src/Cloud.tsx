@@ -1,4 +1,5 @@
 import {useState} from 'react'
+import {LockKeyhole} from 'lucide-react'
 import {write} from './api'
 import {Problem} from './shared'
 import type {Printer} from './domain'
@@ -13,7 +14,11 @@ export function Cloud({printers}:{printers:Printer[]}){
   }catch(e){E(e)}finally{B(false)}
  }
  return <><h1 className="title">拓竹云授权</h1>
- {location.protocol!=='https:'?<p>请使用工作台的 Tailscale HTTPS 地址配置授权。</p>:
+ {location.protocol!=='https:'?<div className="stack" style={{maxWidth:420}}>
+ <p>当前是局域网 HTTP 页面。拓竹账号和验证码只能在 HTTPS 页面提交。</p>
+ <a className="primary" href={'/api/cloud/secure?printer='+encodeURIComponent(id)}><LockKeyhole/>前往 HTTPS 授权</a>
+ <small>请先连接 Tailscale。首次访问安全地址时需重新登录 PrintDock。</small>
+ </div>:
  <div className="stack" style={{maxWidth:480}}>
  <select value={id} onChange={e=>{D(e.target.value);M('')}}>{printers.map(p=><option key={p.id} value={p.id}>{p.name} · {p.job_transport==='cloud'?'云端通道已配置':'局域网'}</option>)}</select>
  <select value={region} onChange={e=>R(e.target.value)}><option value="cn">中国大陆</option><option value="global">国际</option></select>

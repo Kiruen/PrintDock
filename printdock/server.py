@@ -1,10 +1,11 @@
 import json
 import os
+import re
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -73,6 +74,15 @@ def create_app(fleet, access, hosts, resources, bridge=None, web=None):
 
     app.include_router(routes(fleet, access, resources, bridge))
     if fleet.library:
+
+        @app.get("/api/cloud/secure", dependencies=[Depends(access.logged_in)])
+        def secure_cloud(printer: str = ""):
+            host = next((h for h in hosts if re.fullmatch(r"[a-z0-9-]+\.[a-z0-9-]+\.ts\.net", h)), None)
+            if not host:
+                raise Rejected("未配置 Tailscale 域名，请联系管理员", 503)
+            device = "/" + printer if printer in fleet.printers else ""
+            return RedirectResponse(f"https://{host}/#cloud{device}", status_code=303)
+
         from .library.service import api
 
         app.include_router(api(fleet.library, access))

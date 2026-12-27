@@ -241,6 +241,12 @@ test('local 3MF preflight updates costs per plate, validates thumbnails and neve
   expect(errors).toEqual([])
 })
 
+test('LAN cloud link preserves the selected printer without requesting credentials',async({page})=>{
+ await mock(page)
+ await page.goto('/#cloud/a1')
+ await expect(page.getByRole('link',{name:'前往 HTTPS 授权'})).toHaveAttribute('href','/api/cloud/secure?printer=a1')
+ await expect(page.getByPlaceholder('验证码')).toHaveCount(0)
+})
 test('viewer can discover cloud login without seeing credentials',async({page})=>{
  await mock(page,{role:'viewer'})
  await page.goto('/#cloud')
