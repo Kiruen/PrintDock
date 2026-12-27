@@ -17,7 +17,7 @@ export function Light({ p, admin }: { p: Printer; admin: boolean }) {
     if (!allowed || pending) return
     setPending(true)
     try {
-      const updated = await write<Printer>(endpoint(p.id) + '/light', { on: !on })
+      const updated = await write<Printer>(endpoint(p.id) + '/light', { on: !on, ...(p.job_transport==='cloud'?{cloud:true}:{}) })
       await mutate('printers', (list: Printer[] = []) => list.map(item => item.id === p.id ? updated : item))
     } catch (e) { setError(e) }
     finally { setPending(false) }

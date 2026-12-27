@@ -327,7 +327,11 @@ class Device:
                     not prev
                     or not self._refresh()
                     or not self._cv.wait_for(
-                        lambda: state is not self._state or state.full_revision != prev or not self._connected,
+                        lambda: (
+                            state is not self._state
+                            or state.full_revision != prev
+                            or not self._connected
+                        ),
                         self._TIMEOUT,
                     )
                     or state is not self._state
@@ -336,8 +340,24 @@ class Device:
                     raise DeviceError("未收到完整状态，未下发动作")
                 now = self.snapshot()
                 guard(now, key, value, self.model)
-                if op.matches(now, value):
-                    return "unchanged"
+                before = op.reading(now)
+
+                def receipt(result):
+                    return {
+                        "result": result,
+                        "readback": {
+                            "field": op.field or None,
+                            "before": before,
+                            "after": op.reading(state.data),
+                            "transport": now["job_transport"],
+                            "ack": None
+                            if result == "unchanged" or self._job_result is None
+                            else self._job_result == "success",
+                        },
+                    }
+
+                if op.field not in ("homed", "tray_now") and op.matches(now, value):
+                    return receipt("unchanged")
                 if (
                     key not in ("cool", "nozzle_off", "bed_off")
                     and time.monotonic() < self._motion_until
@@ -354,55 +374,77 @@ class Device:
                     if not publish("print", command, seq, **args):
                         raise DeviceError("投递未确认，勿重复操作")
 
+                    def observed():
+                        return (
+                            state.data.get("gcode_state") in ("IDLE", "FINISH")
+                            and state.data.get("print_error") == 0
+                            and not state.data.get("hms")
+                            and op.reading(state.data) != before
+                            and op.matches(state.data, value)
+                        )
+
                     def done():
                         return (
                             state is not self._state
                             or not self._connected
                             or self._job_result not in (None, "success")
-                            or op.matches(state.data, value)
+                            or observed()
                             or (not op.field and self._job_result == "success")
                         )
 
-                    self._cv.wait_for(done, self._TIMEOUT)
+                    if not self._cv.wait_for(done, self._TIMEOUT) and op.field:
+                        # Query status only; never retransmit the physical command.
+                        self._refresh()
+                        self._cv.wait_for(done, self._TIMEOUT)
                     if self._job_result not in (None, "success"):
                         raise DeviceError("固件拒绝动作，请检查授权")
                     if state is self._state and self._connected:
-                        if op.matches(state.data, value):
-                            return "observed"
+                        if observed():
+                            return receipt("observed")
                         if self._job_result == "success":
-                            return "acknowledged"
+                            return receipt("acknowledged")
                     raise DeviceError("未收到设备确认，请检查现场，勿重复操作")
                 finally:
                     self._job_command = self._job_result = None
 
-    def light(self, on: bool) -> dict:
+    def light(self, on: bool, *, cloud=False) -> dict:
         if not isinstance(on, bool):
             raise DeviceError("Expected a boolean light state")
         mode = "on" if on else "off"
-        with _exclusive(self._write_lock), self._cv:
+        with _exclusive(self._write_lock):
+            if cloud and not self._cloud_jobs:
+                raise DeviceError("尚未配置云通道")
+            session = (
+                self._cloud_jobs.session(self._pair.serial) if cloud else nullcontext(self._publish)
+            )
+            with session as publish:
+                return self._set_light(mode, publish, cloud)
+
+    def _set_light(self, mode, publish, cloud):
+        with self._cv:
             self._require_idle()
             state = self._state
             # Heartbeat-only deltas can mask stale job data. Confirm the idle
             # guard against a recent full snapshot before a physical action.
-            if time.monotonic() - state.full_at > 4:
-                previous = state.full_at
+            if cloud or time.monotonic() - state.full_at > 4:
+                previous = state.full_revision
                 refreshed = self._refresh() and self._cv.wait_for(
                     lambda: (
                         not self._connected
                         or state is not self._state
-                        or state.full_at != previous
+                        or state.full_revision != previous
                         or state.data.get("gcode_state") not in ("IDLE", "FINISH")
                     ),
                     self._TIMEOUT,
                 )
-                if not refreshed or state is not self._state or state.full_at == previous:
+                if not refreshed or state is not self._state or state.full_revision == previous:
                     raise DeviceError("Could not confirm fresh idle state")
             current = self._require_idle()
             if current["light"] == mode:
                 return current
             self._light_seq, self._ack = _seq(), None
             try:
-                sent = self._publish(
+                sent = publish(
                     "system",
                     "ledctrl",
                     self._light_seq,
@@ -418,13 +460,27 @@ class Device:
                         not self._connected
                         or state is not self._state
                         or self._ack is False
-                        or (self._ack is True and state.data.get("light") == mode)
+                        or ((cloud or self._ack is True) and state.data.get("light") == mode)
                     ),
                     self._TIMEOUT,
                 )
-                if not done or not self._connected or state is not self._state or not self._ack:
+                if (
+                    not done
+                    or not self._connected
+                    or state is not self._state
+                    or self._ack is False
+                    or state.data.get("light") != mode
+                ):
                     raise DeviceError("Light change unconfirmed; check printer before retrying")
-                return self.snapshot()
+                return {
+                    **self.snapshot(),
+                    "readback": {
+                        "before": current["light"],
+                        "after": mode,
+                        "ack": self._ack,
+                        "via": "cloud" if cloud else "lan",
+                    },
+                }
             finally:
                 self._light_seq = self._ack = None
 

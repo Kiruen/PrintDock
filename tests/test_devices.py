@@ -300,6 +300,25 @@ def test_idempotent_light_and_strict_type(printer):
     assert c.sent == []
 
 
+def test_cloud_light_uses_local_feedback(printer):
+    from contextlib import nullcontext
+
+    c = printer._client
+    c.receive(print=full())
+    c.reply = lambda d: c.receive(print=full())
+
+    def send(group, command, seq, **args):
+        assert (group, command) == ("system", "ledctrl")
+        c.receive(print=push(lights_report=light(args["led_mode"])))
+        return True
+
+    cloud = Mock()
+    cloud.session.return_value = nullcontext(send)
+    printer.use_cloud(cloud)
+    result = printer.light(True, cloud=True)
+    assert result["readback"] == dict(before="off", after="on", ack=None, via="cloud")
+
+
 @pytest.mark.parametrize(
     "failure",
     ["disconnect", "reconnect", "wrong-ack", "rejected", "only-status", "only-ack"],
@@ -499,7 +518,9 @@ def test_control_readback(printer, case):
 
     c.reply = reply
     if case in ("observed", "acknowledged", "unchanged"):
-        assert printer.control("bed", 55) == case
+        outcome = printer.control("bed", 55)
+        assert outcome["result"] == case
+        assert outcome["readback"]["after"] == (0 if case == "acknowledged" else 55)
     else:
         with pytest.raises(device.DeviceError):
             printer.control("bed", 55)

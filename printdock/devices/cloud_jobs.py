@@ -53,17 +53,26 @@ class CloudJobs:
                 raise DeviceError("云端登录未确认，请检查地区和授权有效期")
 
             def publish(group, command, seq, **args):
-                if group != "print" or command not in (
-                    "pause",
-                    "resume",
-                    "project_file",
-                    "gcode_line",
-                    "ams_change_filament",
+                light = (
+                    group == "system"
+                    and command == "ledctrl"
+                    and args.get("led_node") == "chamber_light"
+                )
+                if not light and (
+                    group != "print"
+                    or command
+                    not in (
+                        "pause",
+                        "resume",
+                        "project_file",
+                        "gcode_line",
+                        "ams_change_filament",
+                    )
                 ):
                     raise DeviceError("不支持此云端操作")
                 # No reconnect, retained commands or automatic retries. Only the LAN
                 # status of the same task confirms a successful state transition.
-                payload = json.dumps({"print": {**args, "command": command, "sequence_id": seq}})
+                payload = json.dumps({group: {**args, "command": command, "sequence_id": seq}})
                 try:
                     msg = client.publish(f"device/{serial}/request", payload, qos=0, retain=False)
                     msg.wait_for_publish(timeout=2)

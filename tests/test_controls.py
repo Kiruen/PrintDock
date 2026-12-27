@@ -71,12 +71,26 @@ def test_extruder():
     assert ACTIONS["part"].matches(state(cooling_fan_speed="15"), 100)
 
 
+def test_readback_limits():
+    assert not ACTIONS["part"].matches(state(cooling_fan_speed="0"), 6)
+    assert not ACTIONS["part"].matches(state(cooling_fan_speed="16"), 100)
+    assert ACTIONS["home"].matches(state(), None)
+    assert not ACTIONS["home"].matches(state(hardware={"homed_x": True}), None)
+    assert not ACTIONS["center"].matches(state(), None)
+    assert not ACTIONS["ams"].matches(state(ams={"tray_now": "3"}, ams_status=1), 3)
+    assert ACTIONS["ams"].matches(state(ams={"tray_now": "3"}, ams_status=0), 3)
+    assert not ACTIONS["nozzle"].matches(state(nozzle_temper=210), 210)
+
+
 @pytest.mark.parametrize("case", ["ok", "expired", "unconfirmed", "fail"])
 def test_single_use(monkeypatch, case):
     f = Mock()
     f.state.return_value = state()
     port = f.get.return_value.port
-    port.control.return_value = "observed"
+    port.control.return_value = {
+        "result": "observed",
+        "readback": {"field": "nozzle_target_temper", "before": 0, "after": 200},
+    }
     m = Maintenance(f)
     ticket = m.preview("p", "nozzle", 200)["ticket"]
     if case == "expired":

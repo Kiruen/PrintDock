@@ -18,8 +18,8 @@ class Port(Protocol):
     def snapshot(self) -> dict: ...
     def frame(self) -> bytes: ...
     def files(self, folder: str) -> list: ...
-    def light(self, on: bool) -> dict: ...
-    def control(self, key: str, value: int | None) -> str: ...
+    def light(self, on: bool, *, cloud: bool = False) -> dict: ...
+    def control(self, key: str, value: int | None) -> dict: ...
     def job_control(self, action: str, job_ref: str) -> dict: ...
 
 
@@ -167,17 +167,22 @@ class Fleet:
         self.store.add_event(key, "job_confirmed", "info", "已确认" + label + "打印")
         return dict(result, id=key, model=s["model"], name=s["name"], can_control=False)
 
-    def light(self, key, on):
+    def light(self, key, on, cloud=False):
         if not self.state(key)["can_control"]:
             raise Rejected("仅允许在在线、空闲、无告警且加热目标归零时操作")
         self.store.add_event(key, "light_request", "info", "请求开灯" if on else "请求关灯")
         try:
-            self.get(key).port.light(on)
+            port = self.get(key).port
+            state = port.light(on, cloud=True) if cloud else port.light(on)
         except DeviceError:
             self.store.add_event(key, "light_unknown", "warning", "灯光变更未确认，请检查状态")
             raise
-        self.store.add_event(key, "light", "info", "灯已开" if on else "灯已关")
-        return self.state(key)
+        detail = state.get("readback") if isinstance(state, dict) else None
+        label = "灯已开" if on else "灯已关"
+        if detail:
+            label += f" · {detail['via']} · LAN 回读 {detail['before']} → {detail['after']}"
+        self.store.add_event(key, "light", "info", label)
+        return {**self.state(key), "readback": detail}
 
     def context(self, key):
         s = self.state(key)

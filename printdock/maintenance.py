@@ -35,21 +35,38 @@ class Maintenance:
         start = time.monotonic()
         record(key, "maintenance_request", "info", f"{label} · #{trace}")
         try:
-            result = self.fleet.get(key).port.control(action, value)
+            receipt = self.fleet.get(key).port.control(action, value)
         except DeviceError as exc:
             record(key, "maintenance_unknown", "warning", f"{label} · #{trace} · {exc}")
             raise
         elapsed = round((time.monotonic() - start) * 1000)
+        result = receipt["result"]
         status = {
             "unchanged": "当前已满足，未发送",
             "observed": "状态回读已确认",
             "acknowledged": "仅收到指令回执，请核对现场",
         }[result]
-        record(key, "maintenance_result", "info", f"{label} · #{trace} · {status} · {elapsed} ms")
+        data = receipt["readback"]
+        if result == "observed":
+            field = data["field"]
+            title = {
+                "cold": "目标温度（喷嘴、热床）",
+                "homed": "归零标志 XYZ",
+                "tray_now": "当前料槽",
+                "nozzle_target_temper": "喷嘴目标值",
+                "bed_target_temper": "热床目标值",
+            }.get(field, "风扇档位（0–15）")
+            status = f"{title}回读 {data['before']} → {data['after']}"
+        record(
+            key,
+            "maintenance_result",
+            "warning" if result == "acknowledged" else "info",
+            f"{label} · #{trace} · {status} · {elapsed} ms",
+        )
         return {
             "trace": trace,
             "elapsed_ms": elapsed,
             "label": label,
-            "result": result,
+            **receipt,
             "message": status,
         }

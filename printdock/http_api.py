@@ -23,6 +23,7 @@ class Login(Body):
 
 class Light(Body):
     on: StrictBool
+    cloud: StrictBool = False
 
 
 class Preview(Body):
@@ -149,7 +150,7 @@ def routes(fleet: Fleet, access: Access, resources, bridge):
 
     @api.post("/printers/{key}/light", dependencies=write)
     def light(key: str, body: Light):
-        return fleet.light(key, body.on)
+        return fleet.light(key, body.on, body.cloud)
 
     @api.get("/printers/{key}/controls")
     def controls(key: str):
