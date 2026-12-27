@@ -167,6 +167,19 @@ test('alarm changes and threshold validation', async ({page}) => {
   await toggle.click()
   await expect(toggle).toBeChecked()
 })
+test('one second camera mode keeps polling after empty frames', async ({page})=>{
+ await mock(page)
+ let count=0
+ await page.route('**/camera?live=1*',async route=>{
+   count++
+   await route.fulfill({status:204})
+ })
+ await page.goto('/#printer/p1s/camera')
+ await page.getByRole('button',{name:'1 秒',exact:true}).click()
+ await expect.poll(()=>count).toBeGreaterThanOrEqual(3)
+ await expect(page.getByText('相机帧不可用')).toHaveCount(0)
+})
+
 test('camera opt in and route cleanup', async ({page}) => {
   const {calls} = await mock(page)
   await page.goto('/#printer/p1s/camera')

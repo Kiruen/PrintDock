@@ -8,6 +8,44 @@ from unittest.mock import MagicMock
 import pytest
 
 from printdock.devices import DeviceError, media
+from printdock.devices.stream import LiveCamera
+
+
+def test_live_camera_shares_frames_and_closes(pair, monkeypatch):
+    from threading import Event
+
+    release = Event()
+    started = []
+
+    def frames(p):
+        started.append(p)
+        yield b"first"
+        release.wait(3)
+        yield b"last"
+
+    monkeypatch.setattr(media, "frames", frames)
+    live = LiveCamera()
+    assert live.read(pair, live=False) is None
+    first = live.read(pair)
+    assert first[2] == b"first"
+    assert live.read(pair) == live.read(pair, live=False) == first
+    assert live.read(pair, after=first[0]) is None
+    assert started == [pair]
+    worker = live.worker
+    live.stop()
+    release.set()
+    worker.join(2)
+    assert not worker.is_alive()
+    assert live.latest is None
+
+
+def test_multi_frame_single_login(pair, tls):
+    frames = [b"\xff\xd8\xff" + x + b"\xff\xd9" for x in (b"one", b"two")]
+    tls.recv.side_effect = BytesIO(b"".join(pack("<IIII", len(j), 0, 0, 0) + j for j in frames)).read
+    reader = media.frames(pair)
+    assert [next(reader), next(reader)] == frames
+    reader.close()
+    tls.sendall.assert_called_once()
 
 
 @pytest.fixture()

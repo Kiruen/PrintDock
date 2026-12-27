@@ -12,6 +12,7 @@ import paho.mqtt.client as mqtt
 from . import media
 from .controls import guard
 from .discovery import mac_for
+from .stream import LiveCamera
 from .telemetry import Telemetry, versions
 from .transport import DeviceError, LocalClient, Pairing
 
@@ -41,6 +42,7 @@ class Device:
         self._cv = threading.Condition()
         self._write_lock = threading.Lock()
         self._camera_lock = threading.Lock()
+        self._live = LiveCamera()
         self._card_lock = threading.Lock()
         self._client = None
         self._connected = False
@@ -67,6 +69,7 @@ class Device:
             old, self._client = self._client, None
             self._pair = replace(pair, ip=ip)
             self._mac = self._frame = None
+            self._live.stop()
             self._state = Telemetry()
             self._modules = {}
             self.start()
@@ -92,6 +95,7 @@ class Device:
             client.loop_start()
 
     def stop(self):
+        self._live.stop()
         with self._cv:
             client, self._client = self._client, None
             self._connected = False
@@ -484,11 +488,21 @@ class Device:
             finally:
                 self._light_seq = self._ack = None
 
+    def live_frame(self, after):
+        with self._cv:
+            if not self.snapshot()["online"]:
+                raise DeviceError("Printer offline")
+            pair = self._pair
+        return self._live.read(pair, after)
+
     def frame(self) -> bytes:
         with self._camera_lock:
             if not self.snapshot()["online"]:
                 raise DeviceError("Printer offline")
-            if self._frame is None or time.monotonic() - self._frame_at > 2:
+            live = self._live.read(self._pair, live=False)
+            if live:
+                return live[2]
+            if self._frame is None or time.monotonic() - self._frame_at > 0.7:
                 self._frame = media.camera(self._pair)
                 self._frame_at = time.monotonic()
             return self._frame

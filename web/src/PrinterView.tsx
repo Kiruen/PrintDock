@@ -14,7 +14,7 @@ function Camera({ p, admin }: { p: Printer; admin: boolean }) {
   const [interval, setInterval] = useState(0)
   const [mirror, setMirror] = useState(false)
   const [key, setKey] = useState(0)
-  const [shot, setShot] = useState<{ url: string; ts: number }>()
+  const [shot, setShot] = useState<{ url: string; ts: number; gap?: number }>()
   const [error, setError] = useState<unknown>()
   const [loading, setLoading] = useState(false)
   const screen = useRef<HTMLDivElement>(null)
@@ -22,23 +22,33 @@ function Camera({ p, admin }: { p: Printer; admin: boolean }) {
   useEffect(() => {
     const controller = new AbortController()
     let timer: number
+    let last = 0
+    let received=performance.now()
     async function fetchFrame() {
+      const start=performance.now()
       if (!document.hidden) {
         setLoading(true)
         try {
-          const res = await response(endpoint(p.id) + '/camera', { signal: controller.signal })
+          const suffix=interval===1?'?live=1&after='+last:''
+          const res = await response(endpoint(p.id) + '/camera'+suffix, { signal: AbortSignal.any([controller.signal,AbortSignal.timeout(12000)]) })
+          if(res.status===204){
+            if(performance.now()-received>7000)throw Error('相机暂无新帧，正在重连')
+          }else{
           const file = await res.blob()
           if (controller.signal.aborted) return
           if (!file.type.startsWith('image/')) throw Error('相机帧不可用')
-          setShot({ url: URL.createObjectURL(file), ts: Date.now() })
+          const stamp=Number(res.headers.get('X-Frame-Time'))||Date.now()
+          setShot({ url: URL.createObjectURL(file), ts: stamp, gap:last?(stamp-last)/1000:undefined })
+          last=stamp
+          received=performance.now()
           setError(undefined)
+          }
         } catch (e) {
           if (controller.signal.aborted) return
           setError(e)
-          return
         } finally { if (!controller.signal.aborted) setLoading(false) }
       }
-      if (interval && !controller.signal.aborted) timer = window.setTimeout(fetchFrame, interval * 1000)
+      if (interval && !controller.signal.aborted) timer = window.setTimeout(fetchFrame, Math.max(50,interval * 1000 - (performance.now()-start)))
     }
     if (p.online) fetchFrame()
     else setError(Error('设备离线'))
@@ -46,7 +56,7 @@ function Camera({ p, admin }: { p: Printer; admin: boolean }) {
   }, [p.id, interval, key, p.online])
   return <>
     <div className="row files-tools">
-      <Segments label="相机刷新" value={interval} onChange={setInterval} options={[[0,'单帧'], [3,'3 秒'], [10,'10 秒']]}/>
+      <Segments label="相机刷新" value={interval} onChange={setInterval} options={[[0,'单帧'], [1,'1 秒'], [3,'3 秒'], [10,'10 秒']]}/>
       <IconButton icon={RefreshCw} label="重新拍摄" className={loading ? 'spin' : ''} onClick={() => setKey(n => n+1)} disabled={loading && p.online}/>
       <IconButton icon={FlipHorizontal} label="水平翻转" aria-pressed={mirror} onClick={() => setMirror(!mirror)}/>
       {document.fullscreenEnabled && <IconButton icon={Maximize} label="全屏" onClick={() => screen.current?.requestFullscreen().catch(setError)}/>}
@@ -56,7 +66,7 @@ function Camera({ p, admin }: { p: Printer; admin: boolean }) {
     {error != null && <Problem error={error} retry={() => setKey(n => n+1)}/>}
     <div className="screen" ref={screen}>
       {shot ? <><img alt={p.name + ' 快照'} src={shot.url} style={{ transform: mirror ? 'scaleX(-1)' : '' }}/>
-        <time>{p.model}　{clock(shot.ts, true)}</time></> : loading ? <Wait/> : '暂无画面'}
+        <time>{p.model}　{clock(shot.ts, true)}{interval===1&&shot.gap?' · '+shot.gap.toFixed(1)+' 秒/帧':''}</time></> : loading||interval===1 ? <Wait/> : '暂无画面'}
     </div>
   </>
 }

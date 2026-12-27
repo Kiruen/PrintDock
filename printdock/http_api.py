@@ -137,8 +137,19 @@ def routes(fleet: Fleet, access: Access, resources, bridge):
         return FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
 
     @api.get("/printers/{key}/camera")
-    def camera(key: str):
-        return Response(fleet.get(key).port.frame(), media_type="image/jpeg")
+    def camera(key: str, live: bool = False, after: int = 0):
+        port = fleet.get(key).port
+        if live:
+            frame = port.live_frame(after)
+            if frame is None:
+                return Response(status_code=204, headers={"Cache-Control": "no-store"})
+            stamp, _, jpeg = frame
+            return Response(
+                jpeg,
+                media_type="image/jpeg",
+                headers={"X-Frame-Time": str(stamp), "Cache-Control": "no-store"},
+            )
+        return Response(port.frame(), media_type="image/jpeg")
 
     @api.get("/printers/{key}/files")
     def files(key: str, folder: Annotated[str, Query(max_length=240)] = "/"):

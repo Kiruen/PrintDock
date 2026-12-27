@@ -24,6 +24,11 @@ def _read(sock, size, deadline):
 
 
 def camera(pair: Pairing) -> bytes:
+    with closing(frames(pair)) as stream:
+        return next(stream)
+
+
+def frames(pair: Pairing):
     auth = struct.pack("<IIII32s32s", 64, 0x3000, 0, 0, b"bblp", pair.code.encode("ascii"))
     try:
         with (
@@ -31,14 +36,15 @@ def camera(pair: Pairing) -> bytes:
             pair.tls.wrap_socket(raw, server_hostname=pair.serial) as sock,
         ):
             sock.sendall(auth)
-            deadline = time.monotonic() + 7
-            (length,) = struct.unpack_from("<I", _read(sock, 16, deadline))
-            if not 5 <= length <= 4 * 1024 * 1024:
-                raise DeviceError("Invalid camera frame size")
-            jpeg = _read(sock, length, deadline)
-            if not jpeg.startswith(b"\xff\xd8\xff") or not jpeg.endswith(b"\xff\xd9"):
-                raise DeviceError("Invalid camera JPEG")
-            return jpeg
+            while True:
+                deadline = time.monotonic() + 7
+                (length,) = struct.unpack_from("<I", _read(sock, 16, deadline))
+                if not 5 <= length <= 4 * 1024 * 1024:
+                    raise DeviceError("Invalid camera frame size")
+                jpeg = _read(sock, length, deadline)
+                if not jpeg.startswith(b"\xff\xd8\xff") or not jpeg.endswith(b"\xff\xd9"):
+                    raise DeviceError("Invalid camera JPEG")
+                yield jpeg
     except OSError:
         raise DeviceError("Local camera unavailable") from None
 
