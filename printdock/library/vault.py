@@ -119,6 +119,25 @@ class Vault:
                 a[k] = json.loads(a[k])
             return a
 
+    def catalog(self):
+        from .previews import inspect
+
+        with self.db() as db:
+            rows = db.execute("select * from assets order by ts desc,id").fetchall()
+        out = []
+        for row in rows:
+            a = dict(row)
+            parts = json.loads(a.pop("parts"))
+            a.update(
+                matches=parts,
+                part_count=len(parts),
+                labels=json.loads(a["labels"]),
+                recipe=json.loads(a["recipe"]),
+            )
+            a["info"] = inspect(self.path / a["id"], a["name"].rsplit(".", 1)[-1].lower())
+            out.append(a)
+        return out
+
     def search(self, q="", limit=30):
         if not 1 <= limit <= 100 or len(q) > 100:
             raise Rejected("查询超出限制", 422)

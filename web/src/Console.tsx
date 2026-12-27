@@ -8,11 +8,12 @@ import { IconButton, Modal, Problem, Toggle, Wait } from './shared'
 import { Overview } from './Overview'
 import { PrinterView } from './PrinterView'
 import { Audit, Rules, Tools } from './Workspace'
-import { Library } from './Library'
+import {lazy,Suspense} from 'react'
 import { Evidence } from './Evidence'
 import { Cloud } from './Cloud'
 import { Archive, ScanEye } from 'lucide-react'
 
+const Library=lazy(()=>import('./Library').then(m=>({default:m.Library})))
 const pages = [
   ['home', '设备', LayoutGrid], ['stats', '统计', ChartColumn],
   ['library','资产',Archive],['evidence','现场',ScanEye],
@@ -81,7 +82,7 @@ export function Console({ admin, theme, logout }: { admin: boolean; theme: React
     <main className="wrap">
       {offline && <Problem error={offline} retry={mutate}/>}
       {!data ? !offline && <Wait/> : page === 'events' ? <Audit printers={printers} admin={admin}/> :
-        page==='library'? <Library printers={printers} admin={admin}/> :
+        page==='library'? <Suspense fallback={<Wait/>}><Library printers={printers} admin={admin}/></Suspense> :
         page==='evidence'? <Evidence key={location.hash} printers={printers} admin={admin} id={id} job={tab}/> :
         page==='cloud'?admin?<Cloud printers={printers}/>:<><h1 className="title">拓竹云授权</h1><p>当前仅可查看，请使用管理员口令重新登录。</p><button className="outline" onClick={async()=>{await logout();nav('cloud')}}>切换账号</button></> :
         page === 'rules' ? <Rules admin={admin}/> : page === 'tools' ? <Tools printers={printers}/> :

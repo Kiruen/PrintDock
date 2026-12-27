@@ -4,12 +4,13 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StrictInt
 from starlette.concurrency import run_in_threadpool
 
 from ..application import Rejected
+from . import previews
 from .dispatch import Confirmation, Dispatch
 from .layout import Layout
 from .models import MAX_BYTES
@@ -123,12 +124,25 @@ def api(lib, access):
     admin = [Depends(access.admin)]
 
     @r.get("/search")
-    def search(q: str = "", limit: int = 30):
+    def search(q: str = "", limit: int = 30, catalog: bool = False):
         return {
-            "assets": lib.vault.search(q, limit),
+            "assets": lib.vault.catalog() if catalog else lib.vault.search(q, limit),
             "jobs": lib.vault.history(q, limit),
             "sync": lib.sync.copy(),
         }
+
+    @r.get("/assets/{key}/preview")
+    def image(key: str, plate: int = 0):
+        a = lib.vault.get(key)
+        try:
+            image = previews.render(
+                lib.vault.path / key, a["name"], a["parts"][0]["id"] if a["parts"] else "0", plate
+            )
+        except Exception as exc:
+            raise Rejected("该资产暂无可用预览", 404) from exc
+        return Response(
+            image, media_type="image/webp", headers={"Cache-Control": "private, max-age=3600"}
+        )
 
     @r.get("/assets/{key}")
     def get(key: str):
