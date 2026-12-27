@@ -21,6 +21,14 @@
 - #library：空闲时归档可读缓存，或导入源模型。PRINTDOCK_ORCA 指向解包后的 OrcaSlicer Linux AppImage 目录。切片生成新资产，不启动打印。只有 G-code 时无法还原可编辑模型。
 - #cloud：仅通过 HTTPS 管理员会话绑定账号，云登录不等于获得所有固件控制权限。不要公开 links.json。
 
+## 扩展图源与打印
+
+在私有服务环境中配置 PRINTDOCK_CAMERAS，例如 `{"p1s":{"top":"https://camera.example/snapshot.jpg"}}`，重启后在现场记录的监测策略里选择分析图源。每台设备可配置多个别名，一次选用一个。内置相机名 builtin 保留。仅接受可信 JPEG 快照（最多 8 MiB、1600 万像素），RTSP 可先由本地网关转快照。原图保留分辨率，推理仍按模型输入缩放。切换后请重新校准阈值。
+
+资产菜单支持自动排版或单零件网格复制。网格把多个实体合成一个对象，不能逐件跳过。POST /api/library/plates 可附带 layout，例如 `{"columns":2,"gap":9,"rotation":90,"layer":0.16,"walls":4,"infill":25,"supports":false}`。
+
+仅对工作台自己生成的切片开放管理员打印预检。POST /api/library/assets/{id}/preflight 返回一次性 ticket；现场确认后在 60 秒内 POST 同资产的 /start，携带 ticket、bed_clear 和 spool_ready。限定 0.4 mm 喷嘴、外置料架，打印前确认板材、耗材及设备匹配。通过 FTPS 上传和比对，再发送 [project_file](https://github.com/Doridian/OpenBambuAPI/blob/main/mqtt.md#printproject_file)。设备或固件可能拒绝，未确认时请核查现场，切勿自动重试。
+
 ## 本地启动
 
 需要 Python 3.10+、Node 22、打印机局域网访问码、序列号和 Bambu Studio 自带的 printer.cer。固件及局域网必须允许相应连接。仅对自己有权限管理的设备使用。

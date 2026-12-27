@@ -178,6 +178,56 @@ class Device:
             raise DeviceError("Light change requires a fresh, idle printer with heaters off")
         return snapshot
 
+    def start_plate(self, data):
+        def check():
+            if str(self._require_idle().get("nozzle_diameter")) != "0.4":
+                raise DeviceError("喷嘴规格不符")
+            return True
+
+        with _exclusive(self._write_lock), _exclusive(self._card_lock):
+            check()
+            name = "dock-" + secrets.token_hex(8)
+            media.upload_plate(self._pair, name + ".3mf", data, check)
+            session = (
+                self._cloud_jobs.session(self._pair.serial)
+                if self._cloud_jobs
+                else nullcontext(self._publish)
+            )
+            with session as publish, self._cv:
+                check()
+                if not publish(
+                    "print",
+                    "project_file",
+                    _seq(),
+                    param="Metadata/plate_1.gcode",
+                    url=f"ftp:///cache/{name}.3mf",
+                    subtask_name=name,
+                    project_id="0",
+                    profile_id="0",
+                    task_id="0",
+                    subtask_id="0",
+                    bed_type="auto",
+                    use_ams=False,
+                    bed_levelling=True,
+                    timelapse=False,
+                    flow_cali=False,
+                    vibration_cali=False,
+                    layer_inspect=False,
+                ):
+                    raise DeviceError("发送未确认，勿重复操作")
+
+                def started():
+                    s = self.snapshot()
+                    return (
+                        s["online"]
+                        and s.get("subtask_name") == name
+                        and s.get("gcode_state") in ("PREPARE", "RUNNING")
+                    )
+
+                if not self._cv.wait_for(started, 15):
+                    raise DeviceError("未确认启动，请核查打印机，勿重复操作")
+                return name
+
     def job_control(self, action: str, job_ref: str) -> dict:
         transitions = {"pause": ("RUNNING", "PAUSE"), "resume": ("PAUSE", "RUNNING")}
         if action not in transitions or not job_ref:

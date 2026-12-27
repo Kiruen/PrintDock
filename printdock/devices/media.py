@@ -133,6 +133,28 @@ def files(pair: Pairing, folder: str) -> list[dict]:
         raise DeviceError("Local SD directory unavailable") from None
 
 
+def upload_plate(pair, name, data, check):
+    import re
+
+    if not re.fullmatch(r"dock-[0-9a-f]{16}\.3mf", name):
+        raise DeviceError("非法文件名")
+    try:
+        with closing(_CardReader(context=pair.tls, timeout=8)) as ftp:
+            ftp.open_card(pair)
+            ftp.cwd("/cache")
+            ftp.voidcmd("TYPE I")
+            ftp.approved_read = "STOR " + name
+            with ftp.transfercmd(ftp.approved_read) as stream:
+                for i in range(0, len(data), 65536):
+                    check()
+                    stream.sendall(data[i : i + 65536])
+            ftp.voidresp()
+        if cache_file(pair, name, len(data), check) != data:
+            raise DeviceError("上传回读不一致")
+    except ftplib.all_errors:
+        raise DeviceError("存储卡上传失败") from None
+
+
 def cache_file(pair, name, size, still_idle):
     if (
         not name.isprintable()

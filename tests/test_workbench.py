@@ -267,3 +267,88 @@ def test_private_api(env, tmp_path):
             json={"asset": key, "part": "0", "printer": "p", "material": "PETG", "copies": 2},
         )
         assert r.status_code == 503
+
+
+@pytest.mark.parametrize(
+    "case", ["ok", "busy", "nozzle", "unbound", "changed", "corrupt", "unchecked", "rejected", "import"]
+)
+def test_dispatch(env, case):
+    from printdock.library.dispatch import Confirmation, DeviceError
+
+    f, p = env
+    state = p.snapshot.return_value
+    state.update(
+        nozzle_diameter="0.4",
+        light="off",
+        gcode_state="IDLE",
+        nozzle_target_temper=0,
+        bed_target_temper=0,
+    )
+    d = f.library.dispatch
+    v = f.library.vault
+    key = v.ingest(
+        "test.3mf",
+        document(),
+        "upload" if case == "import" else "slicer",
+        recipe={"printer_id": "p", "model": "P1S", "copies": 2},
+    )["id"]
+    if case == "busy":
+        state["gcode_state"] = "RUNNING"
+    if case == "nozzle":
+        state["nozzle_diameter"] = "0.6"
+    if case == "unbound":
+        state["hardware"] = {"authorization_enabled": True}
+    if case in ("busy", "nozzle", "unbound", "import"):
+        with pytest.raises(Rejected):
+            d.preview(key)
+        return
+    req = Confirmation(ticket=d.preview(key)["ticket"], bed_clear=case != "unchecked", spool_ready=True)
+    if case == "changed":
+        state["gcode_state"] = "RUNNING"
+    if case == "corrupt":
+        (v.path / key).write_bytes(b"bad")
+    if case == "rejected":
+        p.start_plate.side_effect = DeviceError("error")
+    if case == "ok":
+        assert d.start(key, req)["task"]
+    with pytest.raises(Rejected):
+        d.start(key, req)
+    assert p.start_plate.call_count == int(case in ("rejected", "ok"))
+
+
+@pytest.mark.parametrize("angle", [0, 90, 180, 270])
+def test_grid(angle):
+    from printdock.library.layout import Layout, arrange
+    from printdock.library.models import binary_mesh
+
+    mesh, _ = make_stl("sample.3mf", document(), "0")
+    out = arrange(mesh, 4, Layout(columns=2, rotation=angle))
+    faces = list(binary_mesh(out))
+    assert len(faces) == 4
+    assert faces[1][0] - faces[0][0] == (9 if angle % 180 else 12)
+    with pytest.raises(Rejected):
+        arrange(mesh, 12, Layout(columns=12, gap=50))
+
+
+def test_external_camera(env, monkeypatch):
+    from contextlib import nullcontext
+
+    from PIL import Image
+
+    from printdock.monitoring import cameras
+
+    m = env[0].monitor
+    monkeypatch.setenv("PRINTDOCK_CAMERAS", '{"p":{"top":"https://example.invalid/frame"}}')
+    with pytest.raises(Rejected):
+        m.configure("p", Policy(camera="unknown"))
+    m.configure("p", Policy(camera="top"))
+    buf = io.BytesIO()
+    Image.new("RGB", (1920, 1080)).save(buf, "JPEG")
+    resp = Mock()
+    resp.iter_raw.return_value = [buf.getvalue()]
+    monkeypatch.setattr(cameras.httpx, "stream", lambda *a, **k: nullcontext(resp))
+    m.capture("p", True)
+    assert m.timeline("p")["records"][0]["metadata"]["resolution"] == [1920, 1080]
+    resp.iter_raw.return_value = [b"bad"]
+    assert m.capture("p") is None
+    assert m.timeline("p")["records"][0]["kind"] == "camera_gap"

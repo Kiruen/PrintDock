@@ -416,3 +416,22 @@ def test_offline_media_blocked_and_frame_request_coalesced(printer, monkeypatch)
     camera.assert_called_once_with(printer._pair)
     assert printer.files() == []
     files.assert_called_once_with(printer._pair, "/")
+
+
+def test_start_plate(printer, monkeypatch):
+    from printdock.devices import media
+
+    c = printer._client
+    c.receive(print=full(nozzle_diameter="0.4"))
+    monkeypatch.setattr(media, "upload_plate", lambda pair, name, data, check: check())
+
+    def reply(d):
+        assert d["command"] == "project_file" and not d["use_ams"]
+        c.receive(
+            print=full(gcode_state="PREPARE", subtask_name=d["subtask_name"], nozzle_diameter="0.4")
+        )
+
+    c.reply = reply
+    assert printer.start_plate(b"fixture").startswith("dock-")
+    with pytest.raises(device.DeviceError):
+        printer.start_plate(b"fixture")

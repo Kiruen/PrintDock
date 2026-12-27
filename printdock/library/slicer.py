@@ -10,6 +10,7 @@ from zipfile import ZipFile
 from defusedxml.ElementTree import fromstring
 
 from ..application import Rejected
+from .layout import arrange
 from .models import make_stl, member
 
 
@@ -19,7 +20,7 @@ def profile(folder, name):
     return {**(profile(folder, parent) if parent else {}), **data}
 
 
-def settings(root, folder, model, material, part):
+def settings(root, folder, model, material, part, layout=None):
     base = root / "resources/profiles/BBL"
     machine = profile(base / "machine", f"Bambu Lab {model} 0.4 nozzle")
     process = profile(base / "process", "0.20mm Standard @BBL " + ("X1C" if model == "P1S" else "A1"))
@@ -28,6 +29,13 @@ def settings(root, folder, model, material, part):
         process["wall_loops"] = part["walls"]
     if re.fullmatch(r"(?:[0-9]{1,2}|100)%", str(part.get("infill"))):
         process["sparse_infill_density"] = part["infill"]
+    if layout:
+        process["layer_height"] = str(layout.layer)
+        process["enable_support"] = str(int(layout.supports))
+        if layout.walls is not None:
+            process["wall_loops"] = str(layout.walls)
+        if layout.infill is not None:
+            process["sparse_infill_density"] = f"{layout.infill}%"
     for p in (machine, process, filament):
         (folder / (p["type"] + ".json")).write_text(json.dumps(p), encoding="utf8")
     return {
@@ -62,7 +70,7 @@ def verify(data, count):
         }
 
 
-def prepare(vault, key, part_id, count, printer, model, material):
+def prepare(vault, key, part_id, count, printer, model, material, layout=None):
     if (
         model not in ("P1S", "A1")
         or material not in ("PETG", "PLA")
@@ -93,9 +101,16 @@ def prepare(vault, key, part_id, count, printer, model, material):
         "size_mm": size,
         "nozzle_mm": 0.4,
     }
+    objects = count
+    if layout:
+        recipe["layout"] = layout.model_dump()
+        if layout.columns or layout.rotation:
+            mesh = arrange(mesh, count, layout)
+        if layout.columns:
+            objects = 1
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        recipe.update(settings(root, folder, model, material, part))
+        recipe.update(settings(root, folder, model, material, part, layout))
         (folder / "piece.stl").write_bytes(mesh)
         cmd = [
             str(root / "AppRun"),
@@ -110,7 +125,7 @@ def prepare(vault, key, part_id, count, printer, model, material):
             "--arrange",
             "1",
             "--clone-objects",
-            str(count),
+            str(objects),
             "--slice",
             "0",
             "--export-3mf",
@@ -132,7 +147,8 @@ def prepare(vault, key, part_id, count, printer, model, material):
             raise Rejected(f"切片失败 ({res.returncode})，请检查机型、材料与可打印区域", 422)
         data = out.read_bytes()
         try:
-            recipe.update(verify(data, count))
+            recipe.update(verify(data, objects))
+            recipe.update(objects=objects, copies=count)
         except Exception as exc:
             raise Rejected("产物未通过单盘件数校验", 422) from exc
     return vault.ingest(

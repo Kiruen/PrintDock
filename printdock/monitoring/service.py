@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from ..application import Rejected
+from . import cameras
 from .archive import Archive
 from .vision import GrowthWatch, Streak, Vision
 
@@ -14,6 +15,7 @@ from .vision import GrowthWatch, Streak, Vision
 class Policy(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: StrictBool = True
+    camera: str = "builtin"
     interval: int = Field(12, ge=5, le=300)
     threshold: float = Field(0.85, ge=0.5, le=0.999)
     frames: int = Field(3, ge=2, le=12)
@@ -37,6 +39,8 @@ class Monitor:
         self.threads = [Thread(target=self.loop, args=(k,), daemon=True) for k in fleet.printers]
 
     def configure(self, key, policy):
+        if policy.camera != "builtin" and policy.camera not in cameras.sources(key):
+            raise Rejected("相机未配置", 422)
         self.fleet.get(key)
         with self.locks[key], self.archive.vault.db() as db:
             db.execute("insert or replace into policy values(?,?)", (key, policy.model_dump_json()))
@@ -90,8 +94,14 @@ class Monitor:
             stamp = time.time()
             info = {"state": s, "start": stamp, "policy": cfg.model_dump()}
             try:
-                frame = p.port.frame()
+                info["camera"] = cfg.camera
+                if cfg.camera == "builtin":
+                    frame = p.port.frame()
+                else:
+                    frame, info["resolution"] = cameras.snapshot(cameras.sources(key)[cfg.camera])
             except Exception:
+                self.streak[key] = Streak()
+                self.growth[key] = GrowthWatch()
                 self.archive.write(key, "camera_gap", info)
                 if manual:
                     raise Rejected("未取得相机帧", 502) from None
@@ -160,6 +170,7 @@ class Monitor:
         return {
             "policy": self.policies[key].model_dump(),
             "model_configured": bool(self.vision.model),
+            "cameras": ["builtin", *cameras.sources(key)],
             "records": self.archive.recent(key, limit, before, job, layer),
         }
 

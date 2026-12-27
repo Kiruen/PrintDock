@@ -83,7 +83,7 @@ export function Console({ admin, theme, logout }: { admin: boolean; theme: React
       {!data ? !offline && <Wait/> : page === 'events' ? <Audit printers={printers} admin={admin}/> :
         page==='library'? <Library printers={printers} admin={admin}/> :
         page==='evidence'? <Evidence key={location.hash} printers={printers} admin={admin} id={id} job={tab}/> :
-        page==='cloud'&&admin?<Cloud printers={printers}/> :
+        page==='cloud'?admin?<Cloud printers={printers}/>:<><h1 className="title">拓竹云授权</h1><p>当前仅可查看，请使用管理员口令重新登录。</p><button className="outline" onClick={async()=>{await logout();nav('cloud')}}>切换账号</button></> :
         page === 'rules' ? <Rules admin={admin}/> : page === 'tools' ? <Tools printers={printers}/> :
         page === 'stats' || (page === 'printer' && selected)
           ? <PrinterView key={page + id + tab} printers={printers} active={selected ?? printers[0]} tab={page === 'stats' ? 'stats' : tab} admin={admin && !offline}/>
@@ -97,7 +97,7 @@ export function Console({ admin, theme, logout }: { admin: boolean; theme: React
     </Modal>}
     {popup === 'account' && <Modal close={close} title="终端设置">
       <div className="setting split">当前权限<strong>{admin ? '管理员' : '仅查看'}</strong></div>
-      {admin&&<a className="setting link" href="#cloud" onClick={close}>拓竹云授权</a>}
+      <a className="setting link" href="#cloud" onClick={close}>拓竹云授权</a>
       <div className="setting split">浏览器通知{alertSupported ? <Toggle label="浏览器通知" checked={alerts && Notification.permission === 'granted'} onChange={async value => {
         if (value && await Notification.requestPermission() !== 'granted') return setError(new Error('浏览器未授予通知权限'))
         setAlerts(value)

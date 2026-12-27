@@ -4,7 +4,7 @@ import {Problem} from './shared'
 import type {Printer} from './domain'
 
 export function Cloud({printers}:{printers:Printer[]}){
- const [id,D]=useState(printers[0]?.id??''),[region,R]=useState('cn'),[account,A]=useState(''),[code,C]=useState(''),[msg,M]=useState(''),[error,E]=useState<unknown>(),[pending,B]=useState(false)
+ const [id,D]=useState(printers.find(p=>p.id===location.hash.split('/')[1])?.id??printers[0]?.id??''),[region,R]=useState('cn'),[account,A]=useState(''),[code,C]=useState(''),[msg,M]=useState(''),[error,E]=useState<unknown>(),[pending,B]=useState(false)
  async function submit(action:string){
   B(true);E(undefined);M('')
   try{

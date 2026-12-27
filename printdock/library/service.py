@@ -10,6 +10,8 @@ from pydantic import BaseModel, Field, StrictInt
 from starlette.concurrency import run_in_threadpool
 
 from ..application import Rejected
+from .dispatch import Confirmation, Dispatch
+from .layout import Layout
 from .models import MAX_BYTES
 from .slicer import prepare
 from .vault import Vault
@@ -21,6 +23,7 @@ class Plan(BaseModel):
     printer: str
     material: str
     copies: StrictInt = Field(ge=1, le=12)
+    layout: Layout | None = None
 
 
 class Library:
@@ -28,6 +31,7 @@ class Library:
         self.fleet = fleet
         self.vault = Vault(Path(root) / "assets")
         self.lock = Lock()
+        self.dispatch = Dispatch(self)
         self.shutdown = Event()
         self.sync = {key: {"status": "waiting"} for key in fleet.printers}
         self.worker = Thread(target=self.run, daemon=True)
@@ -90,7 +94,14 @@ class Library:
             raise Rejected("切片机正在工作")
         try:
             item = prepare(
-                self.vault, req.asset, req.part, req.copies, req.printer, p.model, req.material
+                self.vault,
+                req.asset,
+                req.part,
+                req.copies,
+                req.printer,
+                p.model,
+                req.material,
+                req.layout,
             )
             return {
                 "asset": item["id"],
@@ -156,5 +167,13 @@ def api(lib, access):
     @r.post("/plates", dependencies=admin)
     def plate(req: Plan):
         return lib.plan(**req.model_dump())
+
+    @r.post("/assets/{key}/preflight", dependencies=admin)
+    def preflight(key: str):
+        return lib.dispatch.preview(key)
+
+    @r.post("/assets/{key}/start", dependencies=admin)
+    def start(key: str, req: Confirmation):
+        return lib.dispatch.start(key, req)
 
     return r

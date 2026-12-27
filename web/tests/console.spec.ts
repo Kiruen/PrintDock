@@ -240,3 +240,31 @@ test('local 3MF preflight updates costs per plate, validates thumbnails and neve
   expect(calls.every(c => c.startsWith('GET'))).toBeTruthy()
   expect(errors).toEqual([])
 })
+
+test('viewer can discover cloud login without seeing credentials',async({page})=>{
+ await mock(page,{role:'viewer'})
+ await page.goto('/#cloud')
+ await expect(page.getByText(/当前仅可查看/)).toBeVisible()
+})
+test('mobile grid preset and guarded print confirmation',async({page})=>{
+ await mock(page)
+ await page.setViewportSize({width:360,height:780})
+ const asset={id:'demo',name:'sample',part_count:1,kind:'model',parts:[{id:'0',name:'example'}],matches:[],labels:[]}
+ let started=0
+ await page.route('**/api/library/**',route=>{
+ const url=route.request().url()
+ if(url.endsWith('/start')) started++
+ return route.fulfill({json:url.includes('/search')?{assets:[asset],jobs:[],sync:{}}:url.endsWith('/plates')?{asset:'new',name:'new',download:'/file'}:url.endsWith('/preflight')?{ticket:'ticket',recipe:{copies:2,material:'PLA'}}:url.endsWith('/start')?{task:'test'}:asset})
+ })
+ await page.goto('/#library')
+ for(const name of ['资产操作','一盘两件'])await page.getByRole('button',{name}).click()
+ await expect(page.locator('.plate-grid span')).toHaveCount(2)
+ await page.getByText('生成单盘切片').click()
+ await page.getByText('发起打印 · 预检').click()
+ await page.getByText('确认开始打印').click()
+ expect(started).toBe(0)
+ for(const box of await page.locator('input[required]').all())await box.check()
+ await page.getByText('确认开始打印').click()
+ await expect(page.getByText(/已进入任务/)).toBeVisible()
+ expect(started).toBe(1)
+})

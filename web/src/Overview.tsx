@@ -57,7 +57,7 @@ function JobButton({ p }: { p: Printer }) {
     </button>
     {confirm && <Modal title={confirm.action === 'pause' ? '暂停打印？' : '继续打印？'} close={() => setConfirm(undefined)}>
       <p>{p.name} · {p.subtask_name}</p>
-      <p>{p.job_transport === 'cloud' ? '拓竹云指令 · 本地状态确认' : p.hardware?.authorization_enabled ? '局域网指令 · 固件已启用授权，操作可能被拒绝' : '局域网指令'}</p>
+      <p>{p.job_transport === 'cloud' ? '拓竹云指令 · 本地状态确认' : p.hardware?.authorization_enabled ? '固件已启用授权，操作可能被拒绝' : '局域网指令'} · <a className="link" href={'#cloud/'+p.id}>拓竹云授权</a></p>
       <button className="outline" disabled={!ready || confirm.job_ref !== p.job_ref || confirm.action !== action} onClick={send}>
         {confirm.action === 'pause' ? '确认暂停' : '确认继续'}
       </button>
