@@ -116,6 +116,11 @@ def main():
         for key, p in cfg["printers"].items()
     }
     fleet = Fleet(printers, Insights(cfg["database"]))
+    from threading import Thread
+
+    from .devices.discovery import watch
+
+    fleet.discovery = Thread(target=watch, args=(fleet,), daemon=True)
     if os.getenv("PRINTDOCK_DATA"):
         from .library.service import Library
 

@@ -123,6 +123,11 @@ const flags: Record<string, string> = {
 function Hardware({ p }: { p: Printer }) {
   return <>
     <h2>硬件状态{!p.online && <small>　上次记录</small>}</h2>
+    {p.network&&<>
+      <div className="split setting">局域网 IP<strong>{p.network.ip}</strong></div>
+      <div className="split setting">MAC<strong>{p.network.mac || '未获取'}</strong></div>
+      <div className="split setting">连接状态<strong>{p.network.verified?'设备证书已验证':'地址待验证 · 自动重连中'}</strong></div>
+    </>}
     {Object.entries({
       '固件版本': p.firmware || '–', '任务来源': p.print_type === 'cloud' ? '拓竹云' : p.print_type || '–',
       '打印倍率': round(p.spd_mag) + '%', '热端散热风扇': fan(p.heatbreak_fan_speed),

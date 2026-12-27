@@ -89,6 +89,7 @@ export function PrinterCard({ p, admin }: { p: Printer; admin: boolean }) {
           <span title={p.subtask_name}>{p.online ? p.subtask_name || (busy(p) ? '当前任务' : p.gcode_state === 'FINISH' ? '上次任务' : '暂无任务') : '数据不可用'}</span>
           <strong>{p.online && numeric(p.mc_percent) ? progress + '%' : '–'}</strong>
         </div>
+        {p.network&&<div className="muted" style={{fontSize:12,overflowWrap:'anywhere'}}>{p.network.verified?'':'待验证 · '}{p.network.ip} {p.network.mac&&' · '+p.network.mac}</div>}
         <progress value={p.online ? progress : 0} max={100} aria-label="打印进度"/>
         <div className="split jobfoot">
           <span className="inline"><Layers3/>{p.online ? round(p.layer_num) + ' / ' + round(p.total_layer_num) : '–'} 层</span>

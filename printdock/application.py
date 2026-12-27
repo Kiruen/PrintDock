@@ -72,11 +72,14 @@ class Fleet:
         self.stop_signal = Event()
         self.thread = Thread(target=self._sample, daemon=True)
         self.last_sample = {}
+        self.discovery = None
 
     def start(self):
         for printer in self.printers.values():
             printer.port.start()
         self.thread.start()
+        if self.discovery:
+            self.discovery.start()
         if self.library:
             self.library.worker.start()
         if self.monitor:
@@ -100,6 +103,8 @@ class Fleet:
         if self.library:
             self.library.shutdown.set()
         self.thread.join(timeout=12)
+        if self.discovery:
+            self.discovery.join(timeout=8)
         for printer in self.printers.values():
             printer.port.stop()
         self.store.close()

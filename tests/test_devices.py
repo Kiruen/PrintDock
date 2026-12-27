@@ -435,3 +435,35 @@ def test_start_plate(printer, monkeypatch):
     assert printer.start_plate(b"fixture").startswith("dock-")
     with pytest.raises(device.DeviceError):
         printer.start_plate(b"fixture")
+
+
+@pytest.mark.parametrize("case", ["ok", "foreign", "wrong_ip", "wrong_cert", "online", "outside"])
+def test_discovery(printer, monkeypatch, case):
+    from unittest.mock import MagicMock
+
+    from printdock.devices import discovery
+
+    c = printer._client
+    if case != "online":
+        c.disconnect()
+    ip = "192.168.1.71" if case != "outside" else "192.168.2.71"
+    sn = "Example" if case != "foreign" else "Other"
+    addr = ip if case != "wrong_ip" else "192.168.1.72"
+    data = f"ST: urn:bambulab-com:device:3dprinter:1\r\nUSN: {sn}\r\nLocation: {addr}\r\n".encode()
+    monkeypatch.setattr(discovery, "discover", lambda *_: [(data, ip)])
+    route = MagicMock()
+    route.__enter__.return_value.getsockname.return_value = ("192.168.1.5", 0)
+    monkeypatch.setattr(discovery.socket, "socket", lambda *_: route)
+    monkeypatch.setattr(discovery.socket, "create_connection", MagicMock())
+    wrap = MagicMock()
+    if case == "wrong_cert":
+        wrap.side_effect = ssl.SSLError()
+    monkeypatch.setattr(printer._pair.tls, "wrap_socket", wrap)
+    fleet = MagicMock()
+    fleet.stop_signal.is_set.return_value = False
+    fleet.printers = {"a": Obj(port=printer)}
+    fleet.get.return_value = fleet.printers["a"]
+    discovery.recover(fleet)
+    assert (printer.snapshot()["network"]["ip"] == ip) == (case == "ok")
+    assert fleet.store.add_event.called == (case == "ok")
+    assert wrap.called == (case in ("ok", "wrong_cert"))

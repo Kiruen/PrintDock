@@ -5,10 +5,12 @@ import secrets
 import threading
 import time
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 
 import paho.mqtt.client as mqtt
 
 from . import media
+from .discovery import mac_for
 from .telemetry import Telemetry, versions
 from .transport import DeviceError, LocalClient, Pairing
 
@@ -34,6 +36,7 @@ class Device:
         self.model = model
         self._cloud_jobs = cloud_jobs
         self._pair = Pairing.load(model, ip, serial, code, ca)
+        self._mac = None
         self._cv = threading.Condition()
         self._write_lock = threading.Lock()
         self._camera_lock = threading.Lock()
@@ -50,6 +53,24 @@ class Device:
 
     def matches_serial(self, value):
         return value == self._pair.serial
+
+    def offline_pair(self):
+        with self._cv:
+            return self._pair if self._client and not self._connected else None
+
+    def relocate(self, pair, ip):
+        with self._cv:
+            if self._connected or self._pair is not pair or self._client is None:
+                return False
+            old, self._client = self._client, None
+            self._pair = replace(pair, ip=ip)
+            self._mac = self._frame = None
+            self._state = Telemetry()
+            self._modules = {}
+            self.start()
+        old.disconnect()
+        old.loop_stop()
+        return True
 
     def use_cloud(self, settings):
         with self._write_lock:
@@ -100,6 +121,7 @@ class Device:
             if client is not self._client or any(r.is_failure for r in reasons):
                 return
             self._connected = True
+            self._mac = mac_for(self._pair.ip)
             self._version_seq = _seq()
             self._publish("info", "get_version", self._version_seq)
             self._refresh()
@@ -157,6 +179,7 @@ class Device:
             now = time.monotonic()
             snapshot = self._state.snapshot(now, self._connected, self._modules.get("ota"))
             snapshot["modules"] = self._modules.copy()
+            snapshot["network"] = {"ip": self._pair.ip, "mac": self._mac, "verified": self._connected}
             snapshot["job_transport"] = "cloud" if self._cloud_jobs else "lan"
             # Retry a lost initial push or a stalled status stream, not each API poll.
             if self._connected and not snapshot["online"] and now - self._last_refresh > 300:

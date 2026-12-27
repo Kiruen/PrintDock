@@ -53,6 +53,7 @@ export type Spool = { id: string; tray_type?: string; tray_color?: string; tray_
 export type Printer = Reading & {
   job_ref?: string | null
   job_transport?: 'lan' | 'cloud'
+  network?: {ip:string;mac:string|null;verified:boolean}
   id: string
   name: string
   model: string
